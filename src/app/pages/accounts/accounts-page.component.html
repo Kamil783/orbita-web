@@ -116,12 +116,82 @@
       </div>
     }
     @if (rows().length > 0) {
+      <section class="history">
+        <header class="history__head">
+          <h2 class="history__title">Операции</h2>
+          <div class="history__filter">
+            <app-select
+              [options]="txFilterOptions()"
+              [ngModel]="txAccountFilter()"
+              (ngModelChange)="txAccountFilter.set($event)"
+            ></app-select>
+          </div>
+        </header>
+
+        @if (transactionRows().length === 0) {
+          <p class="history__empty">
+            {{ txAccountFilter() ? 'По этому счёту операций пока нет.' : 'Операций пока нет.' }}
+          </p>
+        } @else {
+          <ul class="history__list">
+            @for (t of transactionRows(); track t.id) {
+              <li class="op">
+                <span
+                  class="op__icon"
+                  [style.background]="t.category?.bg ?? 'var(--surface-muted)'"
+                  [style.color]="t.category?.color ?? 'var(--text-500)'"
+                >
+                  <span class="material-symbols-outlined">
+                    {{ t.category?.icon ?? (t.isExpense ? 'arrow_outward' : 'arrow_downward') }}
+                  </span>
+                </span>
+
+                <div class="op__text">
+                  <span class="op__title">{{ t.title }}</span>
+                  <span class="op__meta">
+                    {{ t.dateLabel }} · {{ t.accountName }}
+                    @if (t.category) {
+                      · {{ t.category.name }}
+                    }
+                  </span>
+                </div>
+
+                <span class="op__amount" [class.op__amount--expense]="t.isExpense">
+                  {{ t.formattedAmount }}
+                </span>
+
+                <button
+                  class="iconbtn iconbtn--danger op__delete"
+                  type="button"
+                  title="Удалить операцию"
+                  (click)="openTxDelete(t)"
+                >
+                  <span class="material-symbols-outlined">delete</span>
+                </button>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+
       <button class="fab" type="button" (click)="openTxDialog()" aria-label="Внести операцию">
         <span class="material-symbols-outlined">add</span>
       </button>
     }
   </main>
 </app-app-shell>
+
+<!-- ─── Delete operation dialog ─── -->
+@if (showTxDeleteDialog()) {
+  <app-confirm-dialog
+    icon="delete"
+    title="Удалить операцию?"
+    [message]="'Операция «' + (txDeleteTarget()?.title ?? '') + '» будет удалена, баланс счёта пересчитается.'"
+    confirmText="Удалить"
+    (cancel)="cancelTxDelete()"
+    (confirm)="confirmTxDelete()"
+  ></app-confirm-dialog>
+}
 
 <!-- ─── Create / Edit dialog ─── -->
 @if (showFormDialog()) {

@@ -5,7 +5,6 @@ import {
   OnInit,
   ViewChild,
   ElementRef,
-  HostListener,
   signal,
   computed,
   inject,
@@ -23,16 +22,25 @@ import { UserService } from '../../features/user/data/user.service';
 import { ModalOverlayComponent } from '../../shared/ui/modal-overlay/modal-overlay.component';
 import { DatePickerComponent } from '../../shared/ui/date-picker/date-picker.component';
 import { SelectComponent } from '../../shared/ui/select/select.component';
+import { RecurringPopoverComponent } from '../../features/finance/ui/recurring-popover/recurring-popover.component';
+import {
+  formatKopecks,
+  parseAmount,
+  parsePositiveKopecks,
+  rubToKopecks,
+} from '../../features/money/data/money.util';
+import { CategoriesService } from '../../features/categories/data/categories.service';
 import {
   Category,
+  ICON_OPTIONS,
+  COLOR_OPTIONS,
+} from '../../features/categories/models/category.models';
+import {
   SavingsGoal,
   ShoppingList,
   ShoppingListItem,
   Transaction,
   TransactionType,
-  RecurringPayment,
-  ICON_OPTIONS,
-  COLOR_OPTIONS,
 } from '../../features/finance/models/finance.models';
 
 /**
@@ -63,12 +71,13 @@ Chart.register(...registerables);
 @Component({
   selector: 'app-finance-page',
   standalone: true,
-  imports: [AppShellComponent, TopbarComponent, FormsModule, RouterLink, ModalOverlayComponent, DatePickerComponent, SelectComponent, CdkDropList, CdkDrag, CdkDragHandle],
+  imports: [AppShellComponent, TopbarComponent, FormsModule, RouterLink, ModalOverlayComponent, DatePickerComponent, SelectComponent, RecurringPopoverComponent, CdkDropList, CdkDrag, CdkDragHandle],
   templateUrl: './finance-page.component.html',
   styleUrl: './finance-page.component.scss',
 })
 export class FinancePageComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly financeService = inject(FinanceService);
+  private readonly categoriesService = inject(CategoriesService);
   private readonly notifications = inject(NotificationService);
   private readonly userService = inject(UserService);
 
@@ -81,7 +90,6 @@ export class FinancePageComponent implements OnInit, AfterViewInit, OnDestroy {
 
   @ViewChild('spendingChart') chartCanvas!: ElementRef<HTMLCanvasElement>;
   @ViewChild('categoryChart') categoryChartCanvas!: ElementRef<HTMLCanvasElement>;
-  @ViewChild('recurringWrap') recurringWrap?: ElementRef<HTMLElement>;
   private chart: Chart | null = null;
   private categoryChart: Chart | null = null;
   private viewReady = false;
@@ -118,28 +126,10 @@ export class FinancePageComponent implements OnInit, AfterViewInit, OnDestroy {
   // ─── State (delegated to service) ───
 
   readonly balance = this.financeService.balance;
-  readonly categories = this.financeService.categories;
+  readonly categories = this.categoriesService.categories;
   readonly transactions = this.financeService.transactions;
   readonly savingsGoals = this.financeService.savingsGoals;
   readonly shoppingLists = this.financeService.shoppingLists;
-  readonly recurringPayments = this.financeService.recurringPayments;
-
-  // ─── Recurring payments popover ───
-
-  readonly showRecurringPopover = signal(false);
-  readonly recurringEditingId = signal<string | null>(null);
-
-  recurringTitleInput = '';
-  recurringAmountInput = '';
-  recurringDayInput = '';
-
-  readonly sortedRecurringPayments = computed(() =>
-    [...this.recurringPayments()].sort((a, b) => a.dayOfMonth - b.dayOfMonth),
-  );
-
-  readonly recurringTotal = computed(() =>
-    this.recurringPayments().reduce((sum, p) => sum + p.amount, 0),
-  );
 
   // ─── Limits (delegated to service) ───
 
@@ -840,98 +830,12 @@ export class FinancePageComponent implements OnInit, AfterViewInit, OnDestroy {
     this.notifications.showToast({ type: 'finance', title, message });
   }
 
-  // ─── Recurring payment handlers ───
-
-  toggleRecurringPopover(event: MouseEvent): void {
-    event.stopPropagation();
-    this.showRecurringPopover.update(v => !v);
-    if (!this.showRecurringPopover()) {
-      this.cancelRecurringEdit();
-    }
-  }
-
-  closeRecurringPopover(): void {
-    this.showRecurringPopover.set(false);
-    this.cancelRecurringEdit();
-  }
-
-  @HostListener('document:click', ['$event'])
-  onDocumentClickForRecurring(event: MouseEvent): void {
-    if (!this.showRecurringPopover()) return;
-    const target = event.target as Node;
-    if (this.recurringWrap && !this.recurringWrap.nativeElement.contains(target)) {
-      this.closeRecurringPopover();
-    }
-  }
-
-  private resetRecurringForm(): void {
-    this.recurringTitleInput = '';
-    this.recurringAmountInput = '';
-    this.recurringDayInput = '';
-  }
-
-  cancelRecurringEdit(): void {
-    this.recurringEditingId.set(null);
-    this.resetRecurringForm();
-  }
-
-  startEditRecurring(payment: RecurringPayment): void {
-    this.recurringEditingId.set(payment.id);
-    this.recurringTitleInput = payment.title;
-    this.recurringAmountInput = (payment.amount / 100).toString();
-    this.recurringDayInput = payment.dayOfMonth.toString();
-  }
-
-  submitRecurring(): void {
-    const title = String(this.recurringTitleInput ?? '').trim();
-
-    const amountRub = parseFloat(
-      String(this.recurringAmountInput ?? '').replace(',', '.')
-    );
-
-    const day = parseInt(String(this.recurringDayInput ?? ''), 10);
-
-    if (!title || !Number.isFinite(amountRub) || amountRub <= 0) return;
-    if (!Number.isInteger(day) || day < 1 || day > 31) return;
-
-    const amount = Math.round(amountRub * 100);
-    const editingId = this.recurringEditingId();
-
-    if (editingId) {
-      this.financeService.updateRecurringPayment(editingId, {
-        title,
-        amount,
-        dayOfMonth: day,
-      });
-      this.toast('Платёж обновлён', `${title} · ${day}-го числа`);
-    } else {
-      this.financeService.createRecurringPayment({
-        title,
-        amount,
-        dayOfMonth: day,
-      });
-      this.toast('Платёж добавлен', `${title} · ${day}-го числа`);
-    }
-
-    this.cancelRecurringEdit();
-  }
-
-  deleteRecurring(id: string, event: MouseEvent): void {
-    event.stopPropagation();
-    const removed = this.recurringPayments().find(p => p.id === id);
-    this.financeService.deleteRecurringPayment(id);
-    if (this.recurringEditingId() === id) {
-      this.cancelRecurringEdit();
-    }
-    this.toast('Платёж удалён', removed?.title ?? '');
-  }
-
   // ─── Lifecycle ───
 
   ngOnInit(): void {
     this.financeService.loadBalance();
     this.financeService.loadPreviousMonthBalance();
-    this.financeService.loadCategories();
+    this.categoriesService.load();
     this.financeService.loadTransactions();
     this.financeService.loadSavingsGoals();
     this.financeService.loadShoppingLists();
@@ -1010,16 +914,11 @@ export class FinancePageComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   formatRub(kopecks: number): string {
-    const abs = Math.abs(kopecks);
-    const rub = Math.floor(abs / 100);
-    const kop = abs % 100;
-    const formatted = rub.toLocaleString('ru-RU') + ',' + kop.toString().padStart(2, '0') + ' \u20BD';
-    return kopecks < 0 ? '\u2212' + formatted : formatted;
+    return formatKopecks(kopecks);
   }
 
   formatAmount(amount: number): string {
-    const sign = amount < 0 ? '\u2212' : '+';
-    return sign + this.formatRub(Math.abs(amount));
+    return formatKopecks(amount, 'always');
   }
 
   goalPercent(goal: SavingsGoal): number {
@@ -1035,9 +934,9 @@ export class FinancePageComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   saveBalance(): void {
-    const val = parseFloat(this.balanceAmount.replace(',', '.'));
-    if (isNaN(val) || val === 0) return;
-    const kopecks = Math.round(val * 100);
+    const val = parseAmount(this.balanceAmount);
+    if (val === null || val === 0) return;
+    const kopecks = rubToKopecks(val);
     this.financeService.adjustBalance(kopecks);
     this.showBalanceDialog.set(false);
     this.toast(
@@ -1073,21 +972,19 @@ export class FinancePageComponent implements OnInit, AfterViewInit, OnDestroy {
     const name = this.categoryName.trim();
     if (!name) return;
     const c = this.colorOptions[this.categorySelectedColorIdx];
-    const wl = parseFloat(this.categoryWeeklyLimit.replace(',', '.'));
-    const ml = parseFloat(this.categoryMonthlyLimit.replace(',', '.'));
     const data = {
       name,
       icon: this.categorySelectedIcon,
       bg: c.bg,
       color: c.color,
-      weeklyLimit: !isNaN(wl) && wl > 0 ? Math.round(wl * 100) : undefined,
-      monthlyLimit: !isNaN(ml) && ml > 0 ? Math.round(ml * 100) : undefined,
+      weeklyLimit: parsePositiveKopecks(this.categoryWeeklyLimit) ?? undefined,
+      monthlyLimit: parsePositiveKopecks(this.categoryMonthlyLimit) ?? undefined,
     };
     if (this.editCategoryId) {
-      this.financeService.updateCategory(this.editCategoryId, data);
+      this.categoriesService.update(this.editCategoryId, data);
       this.toast('Категория обновлена', name);
     } else {
-      this.financeService.createCategory(data);
+      this.categoriesService.create(data);
       this.toast('Категория создана', name);
     }
     this.showCategoryDialog.set(false);
@@ -1114,12 +1011,9 @@ export class FinancePageComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
 
-    const target = parseFloat(this.goalTarget.replace(',', '.'));
-    if (isNaN(target) || target <= 0) return;
-    this.financeService.createSavingsGoal({
-      name,
-      target: Math.round(target * 100),
-    });
+    const target = parsePositiveKopecks(this.goalTarget);
+    if (target === null) return;
+    this.financeService.createSavingsGoal({ name, target });
     this.toast('Цель создана', name);
     this.showGoalDialog.set(false);
   }
@@ -1136,12 +1030,9 @@ export class FinancePageComponent implements OnInit, AfterViewInit, OnDestroy {
   saveEditGoal(): void {
     const name = this.editGoalName.trim();
     if (!name) return;
-    const val = parseFloat(this.editGoalTarget.replace(',', '.'));
-    if (isNaN(val) || val <= 0) return;
-    this.financeService.updateSavingsGoal(this.editGoalId, {
-      name,
-      target: Math.round(val * 100),
-    });
+    const target = parsePositiveKopecks(this.editGoalTarget);
+    if (target === null) return;
+    this.financeService.updateSavingsGoal(this.editGoalId, { name, target });
     this.toast('Цель обновлена', name);
     this.showEditGoalDialog.set(false);
   }
@@ -1180,8 +1071,7 @@ export class FinancePageComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!itemId) return;
     const name = this.editShoppingItemName.trim();
     if (!name) return;
-    const val = parseFloat(this.editShoppingItemPrice.replace(',', '.'));
-    const price = !isNaN(val) && val > 0 ? Math.round(val * 100) : null;
+    const price = parsePositiveKopecks(this.editShoppingItemPrice);
     this.financeService.updateShoppingListItem(this.editShoppingItemListId, itemId, { name, price });
     this.toast('Товар обновлён', name);
     this.editingShoppingItemId.set(null);
@@ -1245,8 +1135,7 @@ export class FinancePageComponent implements OnInit, AfterViewInit, OnDestroy {
   saveAddItem(): void {
     const name = this.addItemName.trim();
     if (!name) return;
-    const val = parseFloat(this.addItemPrice.replace(',', '.'));
-    const price = !isNaN(val) && val > 0 ? Math.round(val * 100) : null;
+    const price = parsePositiveKopecks(this.addItemPrice);
     this.financeService.addShoppingListItem(this.addItemListId, name, price);
     this.toast('Товар добавлен', name);
     this.showAddItemDialog.set(false);
@@ -1275,9 +1164,8 @@ export class FinancePageComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   saveFundGoal(): void {
-    const val = parseFloat(this.fundGoalAmount.replace(',', '.'));
-    if (isNaN(val) || val <= 0) return;
-    const kopecks = Math.round(val * 100);
+    const kopecks = parsePositiveKopecks(this.fundGoalAmount);
+    if (kopecks === null) return;
     this.financeService.fundSavingsGoal(this.fundGoalId, kopecks);
     this.toast('Пополнено', `${this.fundGoalName} · ${this.formatRub(kopecks)}`);
     this.showFundGoalDialog.set(false);
@@ -1294,9 +1182,8 @@ export class FinancePageComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   saveWithdrawGoal(): void {
-    const val = parseFloat(this.withdrawGoalAmount.replace(',', '.'));
-    if (isNaN(val) || val <= 0) return;
-    const kopecks = Math.round(val * 100);
+    const kopecks = parsePositiveKopecks(this.withdrawGoalAmount);
+    if (kopecks === null) return;
     const clamped = Math.min(kopecks, this.withdrawGoalMax);
     if (clamped <= 0) return;
     this.financeService.withdrawSavingsGoal(this.withdrawGoalId, clamped);
@@ -1334,10 +1221,9 @@ export class FinancePageComponent implements OnInit, AfterViewInit, OnDestroy {
 
   saveTransaction(): void {
     const title = this.txTitle.trim();
-    const val = parseFloat(this.txAmount.replace(',', '.'));
-    if (!title || isNaN(val) || val <= 0) return;
+    const kopecks = parsePositiveKopecks(this.txAmount);
+    if (!title || kopecks === null) return;
 
-    const kopecks = Math.round(val * 100);
     const amount = this.txType === 'expense' ? -kopecks : kopecks;
 
     this.financeService.createTransaction(
@@ -1380,10 +1266,9 @@ export class FinancePageComponent implements OnInit, AfterViewInit, OnDestroy {
 
   saveEditTransaction(): void {
     const title = this.editTxTitle.trim();
-    const val = parseFloat(this.editTxAmount.replace(',', '.'));
-    if (!title || isNaN(val) || val <= 0) return;
+    const kopecks = parsePositiveKopecks(this.editTxAmount);
+    if (!title || kopecks === null) return;
 
-    const kopecks = Math.round(val * 100);
     const amount = this.editTxType === 'expense' ? -kopecks : kopecks;
 
     this.financeService.updateTransaction(this.editTxId, {
@@ -1423,11 +1308,9 @@ export class FinancePageComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   saveLimits(): void {
-    const ml = parseFloat(this.limitMonthly.replace(',', '.'));
-    const wl = parseFloat(this.limitWeekly.replace(',', '.'));
     this.financeService.updateLimits({
-      monthlyLimit: !isNaN(ml) && ml > 0 ? Math.round(ml * 100) : 0,
-      weeklyLimit: !isNaN(wl) && wl > 0 ? Math.round(wl * 100) : 0,
+      monthlyLimit: parsePositiveKopecks(this.limitMonthly) ?? 0,
+      weeklyLimit: parsePositiveKopecks(this.limitWeekly) ?? 0,
     });
     this.toast('Лимиты обновлены');
     this.showLimitDialog.set(false);

@@ -7,15 +7,12 @@ import {
   AccountTransaction,
   CreateAccountDto,
   CreateAccountTransactionDto,
-  Currency,
   UpdateAccountDto,
   UpdateAccountTransactionDto,
 } from '../models/account.models';
 
 /**
  * API endpoints:
- *
- * GET    /api/Currencies            → Currency[]        All known currencies with current rates.
  *
  * GET    /api/Accounts              → Account[]         Team's accounts.
  * POST   /api/Accounts              → Account           Body: CreateAccountDto. Validates that currencyCode exists.
@@ -46,7 +43,6 @@ export class AccountsService {
   private readonly http = inject(HttpClient);
 
   // ─── Server state ───
-  readonly currencies = signal<Currency[]>([]);
   readonly accounts = signal<Account[]>([]);
   readonly total = signal<AccountsTotal | null>(null);
   /** All team account-transactions, sorted by `timestamp` desc (server-side). */
@@ -61,13 +57,6 @@ export class AccountsService {
   readonly excludedIds = signal<Set<string>>(this.loadExcluded());
 
   // ─── Computed ───
-
-  /** Look up by code: `currencyMap().get('USD')`. */
-  readonly currencyMap = computed(() => {
-    const map = new Map<string, Currency>();
-    for (const c of this.currencies()) map.set(c.code, c);
-    return map;
-  });
 
   /**
    * Effective total in RUB, with the user's exclusions applied.
@@ -102,11 +91,6 @@ export class AccountsService {
   });
 
   // ─── Loaders ───
-
-  loadCurrencies(): void {
-    this.http.get<Currency[]>(`${this.apiUrl}/api/Currencies`)
-      .subscribe(list => this.currencies.set(list));
-  }
 
   loadAccounts(): void {
     this.http.get<Account[]>(`${this.apiUrl}/api/Accounts`)
@@ -158,7 +142,11 @@ export class AccountsService {
 
   deleteAccount(id: string): void {
     const backup = this.accounts();
+    const transactionsBackup = this.transactions();
     this.accounts.update(list => list.filter(a => a.id !== id));
+    // The server cascades the delete to the account's operations; mirror that
+    // locally so the history doesn't keep rows pointing at a gone account.
+    this.transactions.update(list => list.filter(t => t.accountId !== id));
     // Also drop from exclusions if it was there.
     this.excludedIds.update(set => {
       if (!set.has(id)) return set;
@@ -170,7 +158,10 @@ export class AccountsService {
 
     this.http.delete(`${this.apiUrl}/api/Accounts/${id}`).subscribe({
       next: () => this.loadTotal(),
-      error: () => this.accounts.set(backup),
+      error: () => {
+        this.accounts.set(backup);
+        this.transactions.set(transactionsBackup);
+      },
     });
   }
 

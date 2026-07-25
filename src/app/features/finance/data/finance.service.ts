@@ -4,9 +4,6 @@ import { environment } from '../../../../environments/environment';
 import {
   AdjustBalanceDto,
   BalanceResponse,
-  Category,
-  CreateCategoryDto,
-  UpdateCategoryDto,
   CreateSavingsGoalDto,
   UpdateSavingsGoalDto,
   CreateShoppingListDto,
@@ -40,9 +37,8 @@ import {
  * GET    /api/Finance/balance/previous-month         → PreviousMonthBalanceResponse Load balance at end of previous month
  * PATCH  /api/Finance/balance                        → BalanceResponse             Adjust balance. Body: AdjustBalanceDto { amount }
  *
- * GET    /api/Finance/categories                     → Category[]                  Load all categories
- * POST   /api/Finance/categories                     → Category                    Create a category. Body: CreateCategoryDto
- * PATCH    /api/Finance/categories/:id                 → Category                    Update a category. Body: UpdateCategoryDto
+ * Categories live in `features/categories` — they are shared with account
+ * operations and planned purchases, not owned by this service.
  *
  * GET    /api/Finance/transactions                   → Transaction[]               Load all transactions
  * POST   /api/Finance/transactions                   → Transaction                 Create a transaction. Body: CreateTransactionDto
@@ -77,7 +73,6 @@ export class FinanceService {
 
   readonly balance = signal(0);
   readonly previousMonthBalance = signal<number | null>(null);
-  readonly categories = signal<Category[]>([]);
 
   readonly transactions = signal<Transaction[]>([]);
   readonly savingsGoals = signal<SavingsGoal[]>([]);
@@ -112,56 +107,6 @@ export class FinanceService {
         error: () => {
           // Rollback
           this.balance.update(b => b - amount);
-        },
-      });
-  }
-
-  // ─── Categories ───
-
-  loadCategories(): void {
-    this.http.get<Category[]>(`${this.apiUrl}/api/Finance/categories`)
-      .subscribe(cats => {
-        this.categories.set(cats);
-      });
-  }
-
-  createCategory(dto: CreateCategoryDto): void {
-    const tempId = `temp-${Date.now()}`;
-    const optimistic: Category = { id: tempId, ...dto };
-
-    // Optimistic update
-    this.categories.update(list => [...list, optimistic]);
-
-    this.http.post<Category>(`${this.apiUrl}/api/Finance/categories`, dto)
-      .subscribe({
-        next: created => {
-          this.categories.update(list =>
-            list.map(c => c.id === tempId ? created : c),
-          );
-        },
-        error: () => {
-          this.categories.update(list => list.filter(c => c.id !== tempId));
-        },
-      });
-  }
-
-  updateCategory(id: string, dto: UpdateCategoryDto): void {
-    const backup = this.categories();
-
-    // Optimistic update
-    this.categories.update(list =>
-      list.map(c => c.id === id ? { ...c, ...dto } : c),
-    );
-
-    this.http.patch<Category>(`${this.apiUrl}/api/Finance/categories/${id}`, dto)
-      .subscribe({
-        next: updated => {
-          this.categories.update(list =>
-            list.map(c => c.id === id ? updated : c),
-          );
-        },
-        error: () => {
-          this.categories.set(backup);
         },
       });
   }

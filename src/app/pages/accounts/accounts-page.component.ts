@@ -7,13 +7,12 @@ import { ConfirmDialogComponent } from '../../shared/ui/confirm-dialog/confirm-d
 import { SelectComponent, SelectOption } from '../../shared/ui/select/select.component';
 import { DatePickerComponent } from '../../shared/ui/date-picker/date-picker.component';
 import { AccountsService } from '../../features/accounts/data/accounts.service';
-import { FinanceService } from '../../features/finance/data/finance.service';
+import { CurrenciesService } from '../../features/money/data/currencies.service';
+import { formatRate, formatRateAge, formatRub, parseAmount } from '../../features/money/data/money.util';
+import { CurrencyKind } from '../../features/money/models/money.models';
+import { CategoriesService } from '../../features/categories/data/categories.service';
 import { NotificationService } from '../../features/notifications/data/notification.service';
-import {
-  Account,
-  AccountsTotalItem,
-  CurrencyKind,
-} from '../../features/accounts/models/account.models';
+import { Account, AccountsTotalItem } from '../../features/accounts/models/account.models';
 
 interface AccountRow {
   id: string;
@@ -28,6 +27,19 @@ interface AccountRow {
   rateFetchedAt: number | null;
   included: boolean;
   hasRate: boolean;
+}
+
+/** A single operation, resolved against its account and category for display. */
+interface TransactionRow {
+  id: string;
+  title: string;
+  amount: number;
+  formattedAmount: string;
+  isExpense: boolean;
+  dateLabel: string;
+  accountId: string;
+  accountName: string;
+  category: { name: string; icon: string; bg: string; color: string } | null;
 }
 
 @Component({
@@ -47,17 +59,16 @@ interface AccountRow {
 })
 export class AccountsPageComponent implements OnInit {
   private readonly accountsService = inject(AccountsService);
-  private readonly financeService = inject(FinanceService);
+  private readonly currenciesService = inject(CurrenciesService);
+  private readonly categoriesService = inject(CategoriesService);
   private readonly notifications = inject(NotificationService);
 
-  // Categories are still owned by FinanceService — Account-transactions
-  // reuse the same category dictionary.
-  readonly categories = this.financeService.categories;
+  readonly categories = this.categoriesService.categories;
 
   readonly title = 'Счета';
 
   // ─── Server state ───
-  readonly currencies = this.accountsService.currencies;
+  readonly currencies = this.currenciesService.currencies;
   readonly accounts = this.accountsService.accounts;
   readonly total = this.accountsService.total;
   readonly effectiveTotalRub = this.accountsService.effectiveTotalRub;
@@ -98,11 +109,8 @@ export class AccountsPageComponent implements OnInit {
     if (!this.formCurrencyCode) {
       errors.currency = 'Выберите валюту';
     }
-    if (this.formBalance.trim() !== '') {
-      const v = parseFloat(this.formBalance.replace(',', '.').trim());
-      if (!Number.isFinite(v)) {
-        errors.balance = 'Сумма должна быть числом';
-      }
+    if (this.formBalance.trim() !== '' && parseAmount(this.formBalance) === null) {
+      errors.balance = 'Сумма должна быть числом';
     }
     return errors;
   }
@@ -115,7 +123,7 @@ export class AccountsPageComponent implements OnInit {
   readonly rows = computed<AccountRow[]>(() => {
     const accounts = this.accounts();
     const total = this.total();
-    const currencies = this.accountsService.currencyMap();
+    const currencies = this.currenciesService.byCode();
     const excluded = this.accountsService.excludedIds();
     const itemsById = new Map<string, AccountsTotalItem>();
     if (total) for (const it of total.items) itemsById.set(it.id, it);
@@ -159,15 +167,89 @@ export class AccountsPageComponent implements OnInit {
     };
   });
 
+  // ─── Operations history ───
+
+  readonly transactions = this.accountsService.transactions;
+
+  /** Account id the history is narrowed to; `''` = all accounts. */
+  readonly txAccountFilter = signal('');
+
+  readonly txFilterOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'Все счета' },
+    ...this.accounts().map(a => ({ value: a.id, label: a.name })),
+  ]);
+
+  readonly transactionRows = computed<TransactionRow[]>(() => {
+    const accounts = new Map(this.accounts().map(a => [a.id, a]));
+    const categories = this.categoriesService.byId();
+    const accountFilter = this.txAccountFilter();
+
+    return this.transactions()
+      .filter(t => !accountFilter || t.accountId === accountFilter)
+      .map(t => {
+        const account = accounts.get(t.accountId);
+        const category = t.categoryId ? categories.get(t.categoryId) : undefined;
+        const currencyCode = account?.currencyCode ?? '';
+        return {
+          id: t.id,
+          title: t.title,
+          amount: t.amount,
+          formattedAmount: this.currenciesService.format(t.amount, currencyCode, 'always'),
+          isExpense: t.amount < 0,
+          dateLabel: this.formatTxDate(t.date),
+          accountId: t.accountId,
+          accountName: account?.name ?? 'Удалённый счёт',
+          category: category
+            ? { name: category.name, icon: category.icon, bg: category.bg, color: category.color }
+            : null,
+        };
+      });
+  });
+
+  /** `25 июля`, with the year appended once it isn't the current one. */
+  private formatTxDate(iso: string): string {
+    const date = new Date(`${iso}T00:00:00`);
+    if (Number.isNaN(date.getTime())) return iso;
+    const sameYear = date.getFullYear() === new Date().getFullYear();
+    return new Intl.DateTimeFormat('ru-RU', {
+      day: 'numeric',
+      month: 'long',
+      ...(sameYear ? {} : { year: 'numeric' }),
+    }).format(date);
+  }
+
+  // ─── Delete an operation ───
+
+  readonly showTxDeleteDialog = signal(false);
+  readonly txDeleteTarget = signal<TransactionRow | null>(null);
+
+  openTxDelete(row: TransactionRow): void {
+    this.txDeleteTarget.set(row);
+    this.showTxDeleteDialog.set(true);
+  }
+
+  cancelTxDelete(): void {
+    this.showTxDeleteDialog.set(false);
+    this.txDeleteTarget.set(null);
+  }
+
+  confirmTxDelete(): void {
+    const row = this.txDeleteTarget();
+    if (!row) return;
+    this.accountsService.deleteAccountTransaction(row.id);
+    this.toast('Операция удалена', `${row.title} · ${row.accountName}`);
+    this.cancelTxDelete();
+  }
+
   // ─── Lifecycle ───
 
   ngOnInit(): void {
-    this.accountsService.loadCurrencies();
+    this.currenciesService.load();
     this.accountsService.loadAccounts();
     this.accountsService.loadTotal();
-    // Categories are needed for the transaction modal; they may already be
-    // loaded by the Finance page in this session, but a defensive load is safe.
-    if (this.categories().length === 0) this.financeService.loadCategories();
+    this.accountsService.loadAccountTransactions();
+    // Needed by the transaction modal; the Finance page may already have them.
+    this.categoriesService.loadOnce();
   }
 
   // ─── Toggle inclusion ───
@@ -212,7 +294,7 @@ export class AccountsPageComponent implements OnInit {
     }
 
     const name = this.formName.trim();
-    const balance = parseFloat(this.formBalance.replace(',', '.').trim() || '0');
+    const balance = parseAmount(this.formBalance) ?? 0;
 
     const editingId = this.editingId();
     if (editingId) {
@@ -272,8 +354,8 @@ export class AccountsPageComponent implements OnInit {
   txErrors(): { title?: string; amount?: string; account?: string } {
     const errors: { title?: string; amount?: string; account?: string } = {};
     if (!this.txTitle.trim()) errors.title = 'Введите описание';
-    const v = parseFloat(this.txAmount.replace(',', '.').trim());
-    if (!Number.isFinite(v) || v <= 0) errors.amount = 'Введите сумму больше нуля';
+    const v = parseAmount(this.txAmount);
+    if (v === null || v <= 0) errors.amount = 'Введите сумму больше нуля';
     if (!this.txAccountId) errors.account = 'Выберите счёт';
     return errors;
   }
@@ -304,7 +386,7 @@ export class AccountsPageComponent implements OnInit {
     const title = this.txTitle.trim();
     // Amount is in the account's native currency (decimal — NOT kopecks).
     // Crypto needs sub-cent precision, so we keep the parsed float as-is.
-    const value = parseFloat(this.txAmount.replace(',', '.'));
+    const value = parseAmount(this.txAmount) ?? 0;
     const signed = this.txType === 'expense' ? -Math.abs(value) : Math.abs(value);
 
     const account = this.accounts().find(a => a.id === this.txAccountId);
@@ -330,51 +412,22 @@ export class AccountsPageComponent implements OnInit {
     this.closeTxDialog();
   }
 
-  // ─── Formatters ───
+  // ─── Formatters (template-facing thin wrappers over features/money) ───
 
-  /**
-   * Format an amount in its native currency. Crypto and exotic currencies may
-   * need 4–8 digits; fiat usually 2. We use up to 8 if needed and trim
-   * trailing zeros via toLocaleString.
-   */
   formatBalance(value: number, currencyCode: string): string {
-    const kind = this.accountsService.currencyMap().get(currencyCode)?.kind ?? 'fiat';
-    const max = kind === 'crypto' ? 8 : 2;
-    return new Intl.NumberFormat('ru-RU', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: max,
-    }).format(value) + ' ' + currencyCode;
+    return this.currenciesService.format(value, currencyCode);
   }
 
   formatRub(value: number): string {
-    return new Intl.NumberFormat('ru-RU', {
-      style: 'currency',
-      currency: 'RUB',
-      maximumFractionDigits: 2,
-    }).format(value);
+    return formatRub(value);
   }
 
   formatRateAgeNote(ts: number | null): string {
-    if (!ts) return '';
-    const diffMs = Date.now() - ts;
-    const minutes = Math.floor(diffMs / 60_000);
-    if (minutes < 1) return 'обновлён только что';
-    if (minutes < 60) return `обновлён ${minutes} мин назад`;
-    const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `обновлён ${hours} ч назад`;
-    const days = Math.floor(hours / 24);
-    return `обновлён ${days} дн назад`;
+    return formatRateAge(ts);
   }
 
   formatRate(row: AccountRow): string {
-    if (row.rateToRub == null) return 'курс не найден';
-    // Rate is RUB-for-nominal-units, so per 1 unit = rate / nominal.
-    const perOne = row.rateToRub / (row.nominal || 1);
-    const fmt = new Intl.NumberFormat('ru-RU', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 4,
-    });
-    return `1 ${row.currencyCode} ≈ ${fmt.format(perOne)} ₽`;
+    return formatRate(row.currencyCode, row.rateToRub, row.nominal);
   }
 
   private toast(title: string, message = ''): void {
