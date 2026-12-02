@@ -206,15 +206,16 @@ $accent-text: var(--color-primary);
   }
 }
 
+// The toolbar sits on its own row: six buttons next to the title left it a
+// sliver of width, which broke names mid-word and pushed every card's balance
+// panel to a different height.
 .account__head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .account__head-text {
-  flex: 1;
   min-width: 0;
 }
 
@@ -222,8 +223,11 @@ $accent-text: var(--color-primary);
   margin: 0 0 6px;
   font-size: 16px;
   font-weight: 700;
+  line-height: 1.3;
   color: var(--text-900);
-  word-break: break-word;
+  // Only break a word that cannot fit on a line of its own. `word-break:
+  // break-word` chopped ordinary words at an arbitrary character.
+  overflow-wrap: break-word;
 }
 
 .account__chips {
@@ -263,7 +267,10 @@ $accent-text: var(--color-primary);
 
 .account__actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
+  margin-top: -4px;
 }
 
 .iconbtn {
@@ -294,6 +301,9 @@ $accent-text: var(--color-primary);
   padding: 12px;
   background: var(--surface-input);
   border-radius: 10px;
+  // Pin the balance block to the bottom so it lines up across a row of cards
+  // whose titles and chips take a different number of lines.
+  margin-top: auto;
 }
 
 .account__balance {
@@ -795,6 +805,10 @@ $accent-text: var(--color-primary);
   border-radius: 10px;
   display: grid;
   place-items: center;
+  // Derived from the icon colour instead of the category's own `bg`, which is a
+  // light-theme hex and stayed pale in dark mode. Same trick as
+  // `.transaction__icon` on the finance page.
+  background: color-mix(in srgb, currentColor 14%, transparent);
 
   .material-symbols-outlined { font-size: 20px; }
 }

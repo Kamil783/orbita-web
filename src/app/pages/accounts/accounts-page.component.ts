@@ -64,7 +64,7 @@ interface TransactionRow {
   rubNote: string;
   dateLabel: string;
   accountName: string;
-  category: { name: string; icon: string; bg: string; color: string } | null;
+  category: { name: string; color: string } | null;
 }
 
 @Component({
@@ -655,9 +655,9 @@ export class AccountsPageComponent implements OnInit {
         accountName: t.accountId === null
           ? 'Вне учёта'
           : account?.name ?? 'Архивный счёт',
-        category: category
-          ? { name: category.name, icon: category.icon, bg: category.bg, color: category.color }
-          : null,
+        // Only the colour is used: the icon is resolved above and the
+        // category's own background does not survive a theme switch.
+        category: category ? { name: category.name, color: category.color } : null,
       };
     });
   });
