@@ -125,6 +125,7 @@ export class TransactionsListComponent {
   editAmount = '';
   editType: 'expense' | 'income' = 'expense';
   editCategoryId = '';
+  editFromBalance = false;
   editDate = '';
 
   openEdit(tx: Transaction): void {
@@ -133,6 +134,10 @@ export class TransactionsListComponent {
     this.editAmount = (Math.abs(tx.amount) / 100).toString().replace('.', ',');
     this.editType = tx.amount < 0 ? 'expense' : 'income';
     this.editCategoryId = tx.categoryId;
+    // The toggle is boolean (shared vs. not). A team transaction — another
+    // member's off-ledger one — maps to `false`, which matches its stored
+    // source, so leaving the toggle alone never moves it.
+    this.editFromBalance = txType(tx) === 'shared';
     this.editDate = tx.date ?? '';
     this.showEditDialog.set(true);
   }
@@ -146,8 +151,9 @@ export class TransactionsListComponent {
       title,
       amount: this.editType === 'expense' ? -kopecks : kopecks,
       categoryId: this.editCategoryId || undefined,
-      // The wallet is not editable: the server answers 409 for a changed
-      // source, so `fromBalance` is deliberately left out of the patch.
+      // Flipping this moves the operation between the shared account and
+      // off-ledger; the server rebalances both sides in one transaction.
+      fromBalance: this.editFromBalance,
       date: this.editDate || undefined,
     });
     this.toast('Транзакция обновлена', `${title} · ${this.formatRub(kopecks)}`);

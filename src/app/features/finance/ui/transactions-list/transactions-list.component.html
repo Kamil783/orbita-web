@@ -191,6 +191,31 @@
         </div>
       </div>
 
+      <!-- Source toggle: списывать со счёта или нет -->
+      <div class="field">
+        <label class="field__label">Списать со счёта?</label>
+        <div class="type-toggle">
+          <button
+            class="type-toggle__btn"
+            [class.type-toggle__btn--active-expense]="editFromBalance"
+            type="button"
+            (click)="editFromBalance = true"
+          >
+            <span class="material-symbols-outlined">account_balance_wallet</span>
+            Со счёта
+          </button>
+          <button
+            class="type-toggle__btn"
+            [class.type-toggle__btn--active-income]="!editFromBalance"
+            type="button"
+            (click)="editFromBalance = false"
+          >
+            <span class="material-symbols-outlined">block</span>
+            Без счёта
+          </button>
+        </div>
+      </div>
+
       <div class="field">
         <label class="field__label" for="editTxTitle">Описание</label>
         <input
