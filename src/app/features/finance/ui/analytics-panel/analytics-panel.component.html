@@ -1,0 +1,208 @@
+<div class="middle-zone">
+  <div class="middle-zone__header">
+    <h3 class="section-header__title">Аналитика расходов</h3>
+    <div class="tab-toggle">
+      <button
+        class="tab-toggle__btn"
+        [class.tab-toggle__btn--active]="activeChartTab() === 'weekly'"
+        (click)="setChartTab('weekly')"
+      >
+        За неделю
+      </button>
+      <button
+        class="tab-toggle__btn"
+        [class.tab-toggle__btn--active]="activeChartTab() === 'monthly'"
+        (click)="setChartTab('monthly')"
+      >
+        За месяц
+      </button>
+      <button
+        class="tab-toggle__btn"
+        [class.tab-toggle__btn--active]="activeChartTab() === 'yearly'"
+        (click)="setChartTab('yearly')"
+      >
+        За год
+      </button>
+    </div>
+  </div>
+
+  <div class="chart-controls">
+    <div class="chart-source-filter">
+      <button class="chart-source-filter__btn" [class.chart-source-filter__btn--active]="chartFilter() === 'all'" (click)="chartFilter.set('all')">Суммарный</button>
+      @if (!isSolo()) {
+        <button class="chart-source-filter__btn" [class.chart-source-filter__btn--active]="chartFilter() === 'mine'" (click)="chartFilter.set('mine')" title="Личные + Общие">Свои</button>
+      }
+      <button class="chart-source-filter__btn" [class.chart-source-filter__btn--active]="chartFilter() === 'personal'" (click)="chartFilter.set('personal')">Личные</button>
+      <button class="chart-source-filter__btn" [class.chart-source-filter__btn--active]="chartFilter() === 'shared'" (click)="chartFilter.set('shared')">Общие</button>
+      @if (!isSolo()) {
+        <button class="chart-source-filter__btn" [class.chart-source-filter__btn--active]="chartFilter() === 'team'" (click)="chartFilter.set('team')">Командные</button>
+      }
+    </div>
+    <div class="period-nav">
+      <button class="period-nav__btn" type="button" (click)="goToPreviousPeriod()" title="Назад">
+        <span class="material-symbols-outlined">chevron_left</span>
+      </button>
+      <span class="period-nav__label">{{ periodLabel() }}</span>
+      <button class="period-nav__btn" type="button" (click)="goToNextPeriod()" [disabled]="periodOffset() >= 0" title="Вперёд">
+        <span class="material-symbols-outlined">chevron_right</span>
+      </button>
+      @if (periodOffset() !== 0) {
+        <button class="period-nav__today" type="button" (click)="goToCurrentPeriod()">Сегодня</button>
+      }
+    </div>
+  </div>
+
+  <!-- Category spending -->
+  @if (categorySpending().length > 0) {
+    <div class="categories-section">
+      <p class="categories-section__subtitle">Расходы по категориям</p>
+      <div class="category-chips">
+        @for (cs of categorySpending(); track cs.id) {
+          <div
+            class="category-chip"
+            [class.category-chip--over]="cs.isOverLimit"
+            (click)="openCategoryDetail(cs.id, cs.name)"
+          >
+            <button
+              class="category-chip__edit-btn"
+              type="button"
+              title="Редактировать категорию"
+              (click)="editCategory.emit(cs); $event.stopPropagation()"
+            >
+              <span class="material-symbols-outlined">edit</span>
+            </button>
+            <div class="category-chip__icon" [style.color]="cs.color">
+              <span class="material-symbols-outlined">{{ cs.icon }}</span>
+            </div>
+            <div class="category-chip__info">
+              <span class="category-chip__name">{{ cs.name }}</span>
+              <span class="category-chip__total">{{ formatRub(cs.total) }}</span>
+              @if (cs.limit > 0) {
+                <div class="category-chip__limit-bar">
+                  <div
+                    class="category-chip__limit-fill"
+                    [class.category-chip__limit-fill--over]="cs.isOverLimit"
+                    [style.width.%]="cs.limitPercent"
+                  ></div>
+                </div>
+                <span
+                  class="category-chip__limit-label"
+                  [class.category-chip__limit-label--over]="cs.isOverLimit"
+                >
+                  {{ cs.isOverLimit ? 'Превышен на ' + formatRub(cs.total - cs.limit) : formatRub(cs.limit - cs.total) + ' осталось' }}
+                </span>
+              }
+            </div>
+          </div>
+        }
+      </div>
+    </div>
+  }
+
+  <!-- Spending trends chart -->
+  <div class="chart-card">
+    <div class="chart-card__header">
+      <div>
+        <p class="chart-card__label">Динамика расходов</p>
+        <p class="chart-card__amount">{{ formatRub(periodSpend()) }}</p>
+        <p class="chart-card__period">{{ periodLabel() }}</p>
+      </div>
+      <span
+        class="chart-card__badge"
+        [class.chart-card__badge--ok]="chartBadgeStatus().status === 'ok'"
+        [class.chart-card__badge--over]="chartBadgeStatus().status === 'over'"
+        [class.chart-card__badge--neutral]="chartBadgeStatus().status === 'neutral'"
+      >
+        {{ chartBadgeStatus().text }}
+      </span>
+    </div>
+    <div class="chart-card__canvas-wrapper">
+      <canvas #spendingChart></canvas>
+    </div>
+  </div>
+
+  <!-- Category breakdown chart -->
+  @if (categoryChartDatasets().datasets.length > 0) {
+    <div class="chart-card">
+      <div class="chart-card__header">
+        <div>
+          <p class="chart-card__label">Расходы по категориям</p>
+          <p class="chart-card__period">{{ periodLabel() }}</p>
+        </div>
+      </div>
+      <div class="cat-chart-legend">
+        <button
+          class="cat-chart-legend__toggle-all"
+          type="button"
+          (click)="toggleAllCategoryVisibility()"
+        >
+          <span class="material-symbols-outlined">{{ allCategoriesHidden() ? 'visibility' : 'visibility_off' }}</span>
+          {{ allCategoriesHidden() ? 'Показать все' : 'Скрыть все' }}
+        </button>
+        @for (ds of categoryChartDatasets().datasets; track ds.catId) {
+          <button
+            class="cat-chart-legend__item"
+            [class.cat-chart-legend__item--hidden]="ds.hidden"
+            (click)="toggleCategoryVisibility(ds.catId)"
+          >
+            <span class="cat-chart-legend__dot" [style.background]="ds.color"></span>
+            <span class="cat-chart-legend__name">{{ ds.name }}</span>
+          </button>
+        }
+      </div>
+      <div class="chart-card__canvas-wrapper">
+        <canvas #categoryChart></canvas>
+      </div>
+    </div>
+  }
+</div>
+
+<!-- ═══ Dialog: Транзакции за период (клик по графику) ═══ -->
+@if (showPeriodDetailDialog()) {
+  <app-modal-overlay size="md" (close)="closePeriodDetail()">
+    <div class="dialog__icon-circle dialog__icon-circle--accent">
+      <span class="material-symbols-outlined">query_stats</span>
+    </div>
+    <h3 class="dialog__title">{{ detailPeriodRange()?.label }}</h3>
+    <p class="dialog__desc">
+      Операций: {{ periodDetailTransactions().length }}
+      @if (periodDetailTotal() > 0) {
+        &middot; Расход: {{ formatRub(periodDetailTotal()) }}
+      }
+    </p>
+
+    <div class="period-detail__list">
+      @for (tx of periodDetailTransactions(); track tx.id) {
+        <div class="transaction">
+          <div class="transaction__icon" [style.color]="tx.iconColor">
+            <span class="material-symbols-outlined">{{ tx.icon }}</span>
+          </div>
+          <div class="transaction__info">
+            <p class="transaction__title">{{ tx.title }}</p>
+            <p class="transaction__date">
+              {{ tx.categoryName }} &middot; {{ tx.date }}
+            </p>
+          </div>
+          <p
+            class="transaction__amount"
+            [class.transaction__amount--negative]="tx.amount < 0"
+            [class.transaction__amount--positive]="tx.amount > 0"
+          >
+            {{ formatAmount(tx.amount) }}
+          </p>
+        </div>
+      } @empty {
+        <div class="transactions-card__empty">
+          <span class="material-symbols-outlined transactions-card__empty-icon">receipt_long</span>
+          <p>За этот период нет операций</p>
+        </div>
+      }
+    </div>
+
+    <div class="dialog__actions">
+      <button class="dialog__btn dialog__btn--secondary" type="button" (click)="closePeriodDetail()">
+        Закрыть
+      </button>
+    </div>
+  </app-modal-overlay>
+}

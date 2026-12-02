@@ -1,0 +1,182 @@
+@if (goals().length > 0) {
+  <hr class="divider" />
+  <div class="goals-section">
+    <div class="section-header">
+      <h3 class="section-header__title">Цели накоплений</h3>
+    </div>
+    <div class="goals-grid">
+      @for (goal of goals(); track goal.id) {
+        <div class="goal-card">
+          <div class="goal-card__header">
+            <div class="goal-card__icon">
+              <span class="material-symbols-outlined">flag</span>
+            </div>
+            <div class="goal-card__info">
+              <p class="goal-card__name">{{ goal.name }}</p>
+              <p class="goal-card__target">Цель: {{ formatRub(goal.target) }}</p>
+            </div>
+            <p class="goal-card__percent">{{ percent(goal) }}%</p>
+          </div>
+          <div class="goal-card__progress-bar">
+            <div class="goal-card__progress-fill" [style.width.%]="percent(goal)"></div>
+          </div>
+          <div class="goal-card__footer">
+            <span class="goal-card__current">Накоплено: {{ formatRub(goal.current) }}</span>
+            <span class="goal-card__remaining">Осталось: {{ formatRub(remaining(goal)) }}</span>
+          </div>
+          <div class="goal-card__actions">
+            <button class="goal-card__btn goal-card__btn--fund" type="button" (click)="openFund(goal)">
+              <span class="material-symbols-outlined">add</span>
+              Пополнить
+            </button>
+            @if (goal.current > 0) {
+              <button class="goal-card__btn goal-card__btn--withdraw" type="button" (click)="openWithdraw(goal)">
+                <span class="material-symbols-outlined">remove</span>
+                Снять
+              </button>
+            }
+            <button class="goal-card__btn goal-card__btn--edit" type="button" (click)="openEdit(goal)" title="Изменить">
+              <span class="material-symbols-outlined">edit</span>
+            </button>
+            <button class="goal-card__btn goal-card__btn--delete" type="button" (click)="openDelete(goal)" title="Закрыть цель">
+              <span class="material-symbols-outlined">close</span>
+            </button>
+          </div>
+        </div>
+      }
+    </div>
+  </div>
+}
+
+<!-- ═══ Dialog: Пополнить цель ═══ -->
+@if (showFundDialog()) {
+  <app-modal-overlay (close)="showFundDialog.set(false)">
+    <div class="dialog__icon-circle dialog__icon-circle--green">
+      <span class="material-symbols-outlined">savings</span>
+    </div>
+    <h3 class="dialog__title">Пополнить цель</h3>
+    <p class="dialog__desc">{{ fundName }}</p>
+
+    <div class="dialog__fields">
+      <div class="field">
+        <label class="field__label" for="fundGoalAmt">Сумма (&#8381;)</label>
+        <input
+          id="fundGoalAmt"
+          class="field__input"
+          type="text"
+          inputmode="decimal"
+          [(ngModel)]="fundAmount"
+          placeholder="0,00"
+        />
+      </div>
+    </div>
+
+    <div class="dialog__actions">
+      <button class="dialog__btn dialog__btn--secondary" type="button" (click)="showFundDialog.set(false)">
+        Отмена
+      </button>
+      <button class="dialog__btn dialog__btn--primary" type="button" (click)="saveFund()">
+        Пополнить
+      </button>
+    </div>
+  </app-modal-overlay>
+}
+
+<!-- ═══ Dialog: Снять с цели ═══ -->
+@if (showWithdrawDialog()) {
+  <app-modal-overlay (close)="showWithdrawDialog.set(false)">
+    <div class="dialog__icon-circle dialog__icon-circle--orange">
+      <span class="material-symbols-outlined">output</span>
+    </div>
+    <h3 class="dialog__title">Снять с цели</h3>
+    <p class="dialog__desc">{{ withdrawName }}</p>
+    <p class="dialog__hint">Доступно: {{ formatRub(withdrawMax) }}</p>
+
+    <div class="dialog__fields">
+      <div class="field">
+        <label class="field__label" for="withdrawGoalAmt">Сумма (&#8381;)</label>
+        <input
+          id="withdrawGoalAmt"
+          class="field__input"
+          type="text"
+          inputmode="decimal"
+          [(ngModel)]="withdrawAmount"
+          placeholder="0,00"
+        />
+      </div>
+    </div>
+
+    <div class="dialog__actions">
+      <button class="dialog__btn dialog__btn--secondary" type="button" (click)="showWithdrawDialog.set(false)">
+        Отмена
+      </button>
+      <button class="dialog__btn dialog__btn--warning" type="button" (click)="saveWithdraw()">
+        Снять
+      </button>
+    </div>
+  </app-modal-overlay>
+}
+
+<!-- ═══ Dialog: Редактировать цель ═══ -->
+@if (showEditDialog()) {
+  <app-modal-overlay (close)="showEditDialog.set(false)">
+    <div class="dialog__icon-circle dialog__icon-circle--accent">
+      <span class="material-symbols-outlined">edit</span>
+    </div>
+    <h3 class="dialog__title">Редактировать цель</h3>
+    <p class="dialog__desc">Измените название или сумму цели</p>
+
+    <div class="dialog__fields">
+      <div class="field">
+        <label class="field__label" for="editGoalName">Название</label>
+        <input
+          id="editGoalName"
+          class="field__input"
+          type="text"
+          [(ngModel)]="editName"
+          placeholder="Название цели"
+        />
+      </div>
+      <div class="field">
+        <label class="field__label" for="editGoalTarget">Целевая сумма (&#8381;)</label>
+        <input
+          id="editGoalTarget"
+          class="field__input"
+          type="text"
+          inputmode="decimal"
+          [(ngModel)]="editTarget"
+          placeholder="0,00"
+        />
+      </div>
+    </div>
+
+    <div class="dialog__actions">
+      <button class="dialog__btn dialog__btn--secondary" type="button" (click)="showEditDialog.set(false)">
+        Отмена
+      </button>
+      <button class="dialog__btn dialog__btn--primary" type="button" (click)="saveEdit()">
+        Сохранить
+      </button>
+    </div>
+  </app-modal-overlay>
+}
+
+<!-- ═══ Dialog: Закрыть цель ═══ -->
+@if (showDeleteDialog()) {
+  <app-modal-overlay (close)="showDeleteDialog.set(false)">
+    <div class="dialog__icon-circle dialog__icon-circle--red">
+      <span class="material-symbols-outlined">delete</span>
+    </div>
+    <h3 class="dialog__title">Закрыть цель</h3>
+    <p class="dialog__desc">Вы уверены, что хотите закрыть цель «{{ deleteName }}»?</p>
+
+    <div class="dialog__actions">
+      <button class="dialog__btn dialog__btn--secondary" type="button" (click)="showDeleteDialog.set(false)">
+        Отмена
+      </button>
+      <button class="dialog__btn dialog__btn--danger" type="button" (click)="confirmDelete()">
+        Закрыть цель
+      </button>
+    </div>
+  </app-modal-overlay>
+}

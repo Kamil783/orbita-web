@@ -1,0 +1,310 @@
+@if (lists().length > 0) {
+  <div class="shopping-lists-section">
+    <div class="section-header">
+      <h3 class="section-header__title">Планы покупок</h3>
+    </div>
+
+    <div class="shopping-lists-card">
+      <div class="tx-tabs">
+        <button class="tx-tabs__btn" [class.tx-tabs__btn--active]="filter() === 'personal'" type="button" (click)="filter.set('personal')">
+          <span class="material-symbols-outlined tx-tabs__icon">person</span> Личные
+        </button>
+        <button class="tx-tabs__btn" [class.tx-tabs__btn--active]="filter() === 'shared'" type="button" (click)="filter.set('shared')">
+          <span class="material-symbols-outlined tx-tabs__icon">group</span> Общие
+        </button>
+        @if (!isSolo()) {
+          <button class="tx-tabs__btn" [class.tx-tabs__btn--active]="filter() === 'team'" type="button" (click)="filter.set('team')">
+            <span class="material-symbols-outlined tx-tabs__icon">groups</span> Командные
+          </button>
+        }
+        <button class="tx-tabs__btn" [class.tx-tabs__btn--active]="filter() === 'all'" type="button" (click)="filter.set('all')">Все</button>
+      </div>
+
+      <div class="shopping-lists-card__list">
+        @for (list of filteredLists(); track list.id) {
+          <div class="sl-card" [class.sl-card--pinned]="list.pinned" (click)="openDetail(list)">
+            <div class="sl-card__header">
+              <div class="sl-card__icon">
+                <span class="material-symbols-outlined">shopping_cart</span>
+              </div>
+              <div class="sl-card__info">
+                <p class="sl-card__name">{{ list.name }}</p>
+                <p class="sl-card__meta">
+                  {{ boughtCount(list) }} из {{ list.items.length }} куплено
+                  @if (total(list) > 0) {
+                    &middot; {{ formatRub(total(list)) }}
+                  }
+                  @if (filter() === 'all') {
+                    &middot;
+                    <span
+                      class="sl-card__source"
+                      [class.sl-card__source--shared]="list.listType === 'shared'"
+                      [class.sl-card__source--team]="list.listType === 'team'"
+                    >
+                      {{ sourceLabel(list.listType) }}
+                    </span>
+                  }
+                </p>
+              </div>
+              @if (list.items.length > 0) {
+                <span class="sl-card__badge">
+                  {{ boughtCount(list) === list.items.length ? '&#10003;' : boughtCount(list) + '/' + list.items.length }}
+                </span>
+              }
+            </div>
+            @if (list.items.length > 0) {
+              <div class="sl-card__progress">
+                <div class="sl-card__progress-fill" [style.width.%]="percent(list)"></div>
+              </div>
+              <div class="sl-card__footer">
+                <span>Куплено: {{ formatRub(boughtTotal(list)) }}</span>
+                <span>Осталось: {{ formatRub(remainingTotal(list)) }}</span>
+              </div>
+            }
+            <div class="sl-card__actions">
+              <button class="sl-card__btn sl-card__btn--add" type="button" (click)="openAddItem(list); $event.stopPropagation()">
+                <span class="material-symbols-outlined">add</span>
+              </button>
+              <button
+                class="sl-card__btn sl-card__btn--pin"
+                [class.sl-card__btn--pin-active]="list.pinned"
+                type="button"
+                [title]="list.pinned ? 'Открепить' : 'Закрепить'"
+                (click)="togglePin(list); $event.stopPropagation()"
+              >
+                <span class="material-symbols-outlined">{{ list.pinned ? 'keep_off' : 'keep' }}</span>
+              </button>
+              <button class="sl-card__btn sl-card__btn--edit" type="button" (click)="openEdit(list); $event.stopPropagation()">
+                <span class="material-symbols-outlined">edit</span>
+              </button>
+              <button class="sl-card__btn sl-card__btn--delete" type="button" (click)="openDelete(list); $event.stopPropagation()">
+                <span class="material-symbols-outlined">close</span>
+              </button>
+            </div>
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+}
+
+<!-- ═══ Dialog: Детали списка покупок ═══ -->
+@if (showDetail()) {
+  <app-modal-overlay size="md" (close)="showDetail.set(false)">
+    <div class="dialog__icon-circle dialog__icon-circle--accent">
+      <span class="material-symbols-outlined">shopping_cart</span>
+    </div>
+    <h3 class="dialog__title">{{ detailList()?.name }}</h3>
+    @if (detailList(); as list) {
+      <p class="dialog__desc">
+        {{ boughtCount(list) }} из {{ list.items.length }} куплено
+        @if (total(list) > 0) {
+          &middot; Итого: {{ formatRub(total(list)) }}
+        }
+      </p>
+
+      <div
+        class="shopping-detail__items"
+        cdkDropList
+        (cdkDropListDropped)="onItemDrop(list.id, $event)"
+      >
+        @for (item of list.items; track item.id) {
+          @if (editingItemId() === item.id) {
+            <!-- Inline edit mode -->
+            <div class="shopping-item shopping-item--editing" cdkDrag [cdkDragDisabled]="true" (click)="$event.stopPropagation()">
+              <input
+                class="shopping-item__edit-input"
+                type="text"
+                [(ngModel)]="editItemName"
+                placeholder="Название"
+              />
+              <input
+                class="shopping-item__edit-input shopping-item__edit-input--price"
+                type="text"
+                inputmode="decimal"
+                [(ngModel)]="editItemPrice"
+                placeholder="Цена"
+              />
+              <button class="shopping-item__edit-save" type="button" (click)="saveEditItem()" title="Сохранить">
+                <span class="material-symbols-outlined">check</span>
+              </button>
+              <button class="shopping-item__edit-cancel" type="button" (click)="cancelEditItem()" title="Отмена">
+                <span class="material-symbols-outlined">close</span>
+              </button>
+            </div>
+          } @else {
+            <div
+              class="shopping-item"
+              cdkDrag
+              [class.shopping-item--bought]="item.bought"
+              (click)="toggleItem(list.id, item.id)"
+            >
+              <span class="shopping-item__drag material-symbols-outlined" cdkDragHandle (click)="$event.stopPropagation()" title="Перетащить">
+                drag_indicator
+              </span>
+              <span class="shopping-item__check material-symbols-outlined">
+                {{ item.bought ? 'check_box' : 'check_box_outline_blank' }}
+              </span>
+              <span class="shopping-item__name">{{ item.name }}</span>
+              @if (item.price !== null) {
+                <span class="shopping-item__price">{{ formatRub(item.price) }}</span>
+              } @else {
+                <span class="shopping-item__price shopping-item__price--unknown">? &#8381;</span>
+              }
+              <button
+                class="shopping-item__edit"
+                type="button"
+                (click)="startEditItem(list.id, item); $event.stopPropagation()"
+                title="Редактировать"
+              >
+                <span class="material-symbols-outlined">edit</span>
+              </button>
+              <button
+                class="shopping-item__remove"
+                type="button"
+                (click)="removeItem(list.id, item.id); $event.stopPropagation()"
+                title="Удалить"
+              >
+                <span class="material-symbols-outlined">close</span>
+              </button>
+            </div>
+          }
+        } @empty {
+          <div class="shopping-detail__empty">
+            <span class="material-symbols-outlined">playlist_add</span>
+            <p>Список пуст &mdash; добавьте первый товар</p>
+          </div>
+        }
+      </div>
+
+      @if (list.items.length > 0) {
+        <div class="shopping-detail__totals">
+          <span>Куплено на: {{ formatRub(boughtTotal(list)) }}</span>
+          <span>Осталось на: {{ formatRub(remainingTotal(list)) }}</span>
+        </div>
+      }
+    }
+
+    <div class="dialog__actions">
+      <button class="dialog__btn dialog__btn--secondary" type="button" (click)="showDetail.set(false)">
+        Закрыть
+      </button>
+      <button class="dialog__btn dialog__btn--primary" type="button" (click)="openAddItemFromDetail()">
+        Добавить товар
+      </button>
+    </div>
+  </app-modal-overlay>
+}
+
+<!-- ═══ Dialog: Добавить товар в список ═══ -->
+@if (showAddItemDialog()) {
+  <app-modal-overlay (close)="showAddItemDialog.set(false)">
+    <div class="dialog__icon-circle dialog__icon-circle--green">
+      <span class="material-symbols-outlined">add_shopping_cart</span>
+    </div>
+    <h3 class="dialog__title">Добавить в список</h3>
+    <p class="dialog__desc">Укажите название и цену (необязательно)</p>
+
+    <div class="dialog__fields">
+      <div class="field">
+        <label class="field__label" for="addItemName">Название</label>
+        <input
+          id="addItemName"
+          class="field__input"
+          type="text"
+          [(ngModel)]="addItemName"
+          placeholder="Например: Молоко"
+        />
+      </div>
+      <div class="field">
+        <label class="field__label" for="addItemPrice">Цена (&#8381;, необязательно)</label>
+        <input
+          id="addItemPrice"
+          class="field__input"
+          type="text"
+          inputmode="decimal"
+          [(ngModel)]="addItemPrice"
+          placeholder="Не указана"
+        />
+      </div>
+    </div>
+
+    <div class="dialog__actions">
+      <button class="dialog__btn dialog__btn--secondary" type="button" (click)="showAddItemDialog.set(false)">
+        Отмена
+      </button>
+      <button class="dialog__btn dialog__btn--primary" type="button" (click)="saveAddItem()">
+        Добавить
+      </button>
+    </div>
+  </app-modal-overlay>
+}
+
+<!-- ═══ Dialog: Редактировать план покупок ═══ -->
+@if (showEditDialog()) {
+  <app-modal-overlay (close)="showEditDialog.set(false)">
+    <div class="dialog__icon-circle dialog__icon-circle--accent">
+      <span class="material-symbols-outlined">edit</span>
+    </div>
+    <h3 class="dialog__title">Редактировать план</h3>
+    <p class="dialog__desc">Измените название и тип плана покупок</p>
+
+    <div class="dialog__fields">
+      <div class="field">
+        <label class="field__label" for="editShoppingListName">Название</label>
+        <input
+          id="editShoppingListName"
+          class="field__input"
+          type="text"
+          [(ngModel)]="editName"
+          placeholder="Название плана"
+        />
+      </div>
+      <div class="field">
+        <label class="field__label">Тип списка</label>
+        <div class="type-toggle">
+          <button class="type-toggle__btn" [class.type-toggle__btn--active-income]="editType === 'personal'" type="button" (click)="editType = 'personal'">
+            <span class="material-symbols-outlined">person</span> Личный
+          </button>
+          <button class="type-toggle__btn" [class.type-toggle__btn--active-expense]="editType === 'shared'" type="button" (click)="editType = 'shared'">
+            <span class="material-symbols-outlined">group</span> Общий
+          </button>
+          @if (!isSolo()) {
+            <button class="type-toggle__btn" [class.type-toggle__btn--active-expense]="editType === 'team'" type="button" (click)="editType = 'team'">
+              <span class="material-symbols-outlined">groups</span> Командный
+            </button>
+          }
+        </div>
+      </div>
+    </div>
+
+    <div class="dialog__actions">
+      <button class="dialog__btn dialog__btn--secondary" type="button" (click)="showEditDialog.set(false)">
+        Отмена
+      </button>
+      <button class="dialog__btn dialog__btn--primary" type="button" (click)="saveEdit()">
+        Сохранить
+      </button>
+    </div>
+  </app-modal-overlay>
+}
+
+<!-- ═══ Dialog: Удалить план покупок ═══ -->
+@if (showDeleteDialog()) {
+  <app-modal-overlay (close)="showDeleteDialog.set(false)">
+    <div class="dialog__icon-circle dialog__icon-circle--red">
+      <span class="material-symbols-outlined">delete</span>
+    </div>
+    <h3 class="dialog__title">Удалить план</h3>
+    <p class="dialog__desc">Вы уверены, что хотите удалить план «{{ deleteName }}»?</p>
+
+    <div class="dialog__actions">
+      <button class="dialog__btn dialog__btn--secondary" type="button" (click)="showDeleteDialog.set(false)">
+        Отмена
+      </button>
+      <button class="dialog__btn dialog__btn--danger" type="button" (click)="confirmDelete()">
+        Удалить
+      </button>
+    </div>
+  </app-modal-overlay>
+}
