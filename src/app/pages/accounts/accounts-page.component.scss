@@ -854,3 +854,105 @@ $accent-text: var(--color-primary);
 
   .op__delete { opacity: 1; }
 }
+
+/* ─── Hero actions (several buttons) ─── */
+
+.hero__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hero__cta--ghost {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+
+  &:hover { background: rgba(255, 255, 255, 0.18); }
+}
+
+@media (max-width: 768px) {
+  .hero__actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* ─── Account badges and archive state ─── */
+
+.account__badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+  background: var(--color-primary);
+  color: #fff;
+
+  &--muted {
+    background: var(--surface-muted);
+    color: var(--text-500);
+  }
+}
+
+.account--archived {
+  opacity: 0.6;
+  border-style: dashed;
+
+  .account__balance-value { color: var(--text-500); }
+}
+
+.archive-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--text-500);
+  cursor: pointer;
+
+  input { cursor: pointer; }
+}
+
+/* ─── Service operations (transfer / adjustment) ─── */
+
+.op--service {
+  .op__amount { color: var(--text-500); }
+}
+
+.op__kind {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--surface-muted);
+  color: var(--text-500);
+}
+
+.op__locked {
+  flex: 0 0 auto;
+  width: 32px;
+  font-size: 16px;
+  color: var(--text-400);
+  text-align: center;
+}
+
+/* ─── Explanatory note inside a dialog ─── */
+
+.form__note {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-500);
+
+  strong { color: var(--text-900); }
+}

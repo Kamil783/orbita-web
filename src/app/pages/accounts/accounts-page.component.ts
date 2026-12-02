@@ -9,10 +9,20 @@ import { DatePickerComponent } from '../../shared/ui/date-picker/date-picker.com
 import { AccountsService } from '../../features/accounts/data/accounts.service';
 import { CurrenciesService } from '../../features/money/data/currencies.service';
 import { formatRate, formatRateAge, formatRub, parseAmount } from '../../features/money/data/money.util';
-import { CurrencyKind } from '../../features/money/models/money.models';
+import { CurrencyKind, RUB } from '../../features/money/models/money.models';
 import { CategoriesService } from '../../features/categories/data/categories.service';
 import { NotificationService } from '../../features/notifications/data/notification.service';
-import { Account, AccountsTotalItem } from '../../features/accounts/models/account.models';
+import { UserService } from '../../features/user/data/user.service';
+import {
+  Account,
+  AccountScope,
+  AccountTransaction,
+  AccountTransactionKind,
+  AccountsTotalItem,
+} from '../../features/accounts/models/account.models';
+
+/** `''` in the account pickers means "вне учёта" — an operation with no account. */
+const OFF_LEDGER = '';
 
 interface AccountRow {
   id: string;
@@ -21,23 +31,38 @@ interface AccountRow {
   currencyName: string;
   kind: CurrencyKind;
   balance: number;
+  openingBalance: number;
   convertedRub: number | null;
   rateToRub: number | null;
   nominal: number;
   rateFetchedAt: number | null;
-  included: boolean;
+  includeInTotal: boolean;
+  isArchived: boolean;
+  scope: AccountScope;
+  /** `false` for a personal account of another member: read-only for us. */
+  canManage: boolean;
+  isDefault: boolean;
   hasRate: boolean;
 }
 
 /** A single operation, resolved against its account and category for display. */
 interface TransactionRow {
   id: string;
+  version: number;
   title: string;
   amount: number;
   formattedAmount: string;
+  kind: AccountTransactionKind;
+  kindLabel: string;
+  /** Material Symbols ligature; resolved here so the template stays declarative. */
+  icon: string;
+  /** Only plain expenses and incomes can be edited or deleted. */
+  isEditable: boolean;
   isExpense: boolean;
+  isOffLedger: boolean;
+  /** RUB equivalent note for a non-RUB operation; empty for RUB. */
+  rubNote: string;
   dateLabel: string;
-  accountId: string;
   accountName: string;
   category: { name: string; icon: string; bg: string; color: string } | null;
 }
@@ -62,38 +87,153 @@ export class AccountsPageComponent implements OnInit {
   private readonly currenciesService = inject(CurrenciesService);
   private readonly categoriesService = inject(CategoriesService);
   private readonly notifications = inject(NotificationService);
+  private readonly userService = inject(UserService);
 
   readonly categories = this.categoriesService.categories;
-
   readonly title = 'Счета';
+
+  /** A one-person team has nothing to share — the scope picker stays hidden. */
+  readonly isSolo = this.userService.isSolo;
 
   // ─── Server state ───
   readonly currencies = this.currenciesService.currencies;
   readonly accounts = this.accountsService.accounts;
   readonly total = this.accountsService.total;
-  readonly effectiveTotalRub = this.accountsService.effectiveTotalRub;
-  readonly effectiveCount = this.accountsService.effectiveCount;
+  readonly totalRub = this.accountsService.totalRub;
+  readonly countedIn = this.accountsService.countedIn;
+  readonly defaultAccount = this.accountsService.defaultAccount;
+  readonly includeArchived = this.accountsService.includeArchived;
 
-  // ─── Currency picker options for forms ───
+  // ─── Pickers ───
+
   readonly currencyOptions = computed<SelectOption[]>(() =>
-    this.currencies().map(c => ({
-      value: c.code,
-      label: `${c.code} · ${c.name}`,
-    })),
+    this.currencies().map(c => ({ value: c.code, label: `${c.code} · ${c.name}` })),
   );
 
-  /** Categories for the transaction modal — `''` = "no category". */
+  readonly scopeOptions: SelectOption[] = [
+    { value: 'personal', label: 'Личный — только мой' },
+    { value: 'shared', label: 'Общий — для всей команды' },
+  ];
+
+  /** Categories for the operation dialog — `''` = "no category". */
   readonly categorySelectOptions = computed<SelectOption[]>(() => [
     { value: '', label: 'Без категории' },
     ...this.categories().map(c => ({ value: c.id, label: c.name })),
   ]);
 
-  // ─── Dialog state ───
+  /** Accounts available for posting, plus the off-ledger option. */
+  readonly txAccountOptions = computed<SelectOption[]>(() => [
+    ...this.accountsService.postable().map(a => ({ value: a.id, label: `${a.name} · ${a.currencyCode}` })),
+    { value: OFF_LEDGER, label: 'Вне учёта — только записать трату' },
+  ]);
+
+  readonly transferAccountOptions = computed<SelectOption[]>(() =>
+    this.accountsService.postable().map(a => ({ value: a.id, label: `${a.name} · ${a.currencyCode}` })),
+  );
+
+  // ─── Derived view rows ───
+
+  /**
+   * Our own user id, which the API never hands over directly. The default
+   * account belongs to the caller, so when it is a personal one its owner is
+   * us. Falls back to `null` for a shared default — then we let the server
+   * answer 403 instead of guessing.
+   */
+  private readonly myUserId = computed(() => {
+    const account = this.defaultAccount();
+    return account?.scope === 'personal' ? account.ownerUserId : null;
+  });
+
+  readonly rows = computed<AccountRow[]>(() => {
+    const accounts = this.accounts();
+    const total = this.total();
+    const currencies = this.currenciesService.byCode();
+    const defaultId = this.defaultAccount()?.id ?? null;
+    const myId = this.myUserId();
+    const itemsById = new Map<string, AccountsTotalItem>();
+    if (total) for (const it of total.items) itemsById.set(it.id, it);
+
+    return accounts.map(a => {
+      const cur = currencies.get(a.currencyCode);
+      const convertedRub = itemsById.get(a.id)?.convertedRub ?? null;
+      return {
+        id: a.id,
+        name: a.name,
+        currencyCode: a.currencyCode,
+        currencyName: cur?.name ?? a.currencyCode,
+        kind: cur?.kind ?? 'fiat',
+        balance: a.balance,
+        openingBalance: a.openingBalance,
+        convertedRub,
+        rateToRub: cur?.rateToRub ?? null,
+        nominal: cur?.nominal ?? 1,
+        rateFetchedAt: cur?.rateFetchedAt ?? null,
+        includeInTotal: a.includeInTotal,
+        isArchived: a.isArchived,
+        scope: a.scope,
+        canManage: a.scope === 'shared' || !myId || a.ownerUserId === myId,
+        isDefault: a.id === defaultId,
+        hasRate: convertedRub != null,
+      };
+    });
+  });
+
+  /** All-time totals breakdown for the hero card. */
+  readonly summary = computed(() => {
+    const rows = this.rows();
+    const active = rows.filter(r => !r.isArchived);
+    const excluded = active.filter(r => !r.includeInTotal && r.hasRate);
+    return {
+      includedCount: this.countedIn(),
+      excludedSum: excluded.reduce((s, r) => s + (r.convertedRub ?? 0), 0),
+      excludedCount: active.filter(r => !r.includeInTotal).length,
+      noRateCount: active.filter(r => !r.hasRate).length,
+      archivedCount: rows.filter(r => r.isArchived).length,
+      totalAccounts: active.length,
+    };
+  });
+
+  // ─── Lifecycle ───
+
+  ngOnInit(): void {
+    this.currenciesService.load();
+    this.accountsService.loadAccounts();
+    this.accountsService.loadTotal();
+    this.accountsService.loadDefaultAccount();
+    this.accountsService.loadTransactions();
+    // Needed by the operation dialog; the Finance page may already have them.
+    this.categoriesService.loadOnce();
+  }
+
+  // ─── Account flags ───
+
+  toggleIncludeInTotal(row: AccountRow): void {
+    this.accountsService.updateAccount(
+      row.id,
+      { includeInTotal: !row.includeInTotal },
+      message => this.toast('Не удалось изменить счёт', message),
+    );
+  }
+
+  toggleArchived(includeArchived: boolean): void {
+    this.accountsService.setIncludeArchived(includeArchived);
+  }
+
+  makeDefault(row: AccountRow): void {
+    this.accountsService.setDefaultAccount(
+      row.id,
+      message => this.toast('Не удалось сделать основным', message),
+    );
+  }
+
+  // ─── Create / edit dialog ───
+
   readonly showFormDialog = signal(false);
   readonly editingId = signal<string | null>(null);
   formName = '';
   formCurrencyCode = '';
   formBalance = '';
+  formScope: AccountScope = 'personal';
 
   /** Set to `true` after the first failed save attempt — turns on inline error UI. */
   readonly formAttempted = signal(false);
@@ -115,107 +255,418 @@ export class AccountsPageComponent implements OnInit {
     return errors;
   }
 
+  openCreate(): void {
+    this.editingId.set(null);
+    this.formName = '';
+    // Pre-select RUB when the dictionary has it, otherwise the first currency.
+    this.formCurrencyCode = this.currencies().some(c => c.code === RUB)
+      ? RUB
+      : this.currencies()[0]?.code ?? '';
+    this.formBalance = '';
+    this.formScope = 'personal';
+    this.formAttempted.set(false);
+    this.showFormDialog.set(true);
+  }
+
+  openEdit(row: AccountRow): void {
+    this.editingId.set(row.id);
+    this.formName = row.name;
+    this.formCurrencyCode = row.currencyCode;
+    this.formBalance = '';
+    this.formScope = row.scope;
+    this.formAttempted.set(false);
+    this.showFormDialog.set(true);
+  }
+
+  closeFormDialog(): void {
+    this.showFormDialog.set(false);
+    this.formAttempted.set(false);
+  }
+
+  saveForm(): void {
+    const errors = this.formErrors();
+    if (Object.keys(errors).length > 0) {
+      // Surface inline errors and bail. The button itself is not disabled
+      // because we want the user to discover what's wrong by clicking.
+      this.formAttempted.set(true);
+      return;
+    }
+
+    const name = this.formName.trim();
+    const editingId = this.editingId();
+
+    if (editingId) {
+      // Only the name is editable: the currency is immutable after creation and
+      // the balance moves through adjustments.
+      this.accountsService.updateAccount(
+        editingId,
+        { name },
+        message => this.toast('Не удалось обновить счёт', message),
+        updated => this.toast('Счёт обновлён', updated.name),
+      );
+    } else {
+      this.accountsService.createAccount(
+        {
+          name,
+          currencyCode: this.formCurrencyCode,
+          balance: parseAmount(this.formBalance) ?? 0,
+          scope: this.isSolo() ? 'personal' : this.formScope,
+        },
+        created => this.toast('Счёт создан', `${created.name} · ${created.currencyCode}`),
+      );
+    }
+    this.closeFormDialog();
+  }
+
+  // ─── Delete / archive ───
+
   readonly showDeleteDialog = signal(false);
-  readonly deleteTargetId = signal<string | null>(null);
-  readonly deleteTargetName = signal('');
+  readonly deleteTarget = signal<AccountRow | null>(null);
 
-  // ─── Derived view rows ───
-  readonly rows = computed<AccountRow[]>(() => {
-    const accounts = this.accounts();
-    const total = this.total();
-    const currencies = this.currenciesService.byCode();
-    const excluded = this.accountsService.excludedIds();
-    const itemsById = new Map<string, AccountsTotalItem>();
-    if (total) for (const it of total.items) itemsById.set(it.id, it);
+  openDelete(row: AccountRow): void {
+    this.deleteTarget.set(row);
+    this.showDeleteDialog.set(true);
+  }
 
-    return accounts.map(a => {
-      const cur = currencies.get(a.currencyCode);
-      const item = itemsById.get(a.id);
-      const convertedRub = item ? item.convertedRub : null;
-      return {
-        id: a.id,
-        name: a.name,
-        currencyCode: a.currencyCode,
-        currencyName: cur?.name ?? a.currencyCode,
-        kind: cur?.kind ?? 'fiat',
-        balance: a.balance,
-        convertedRub,
-        rateToRub: cur?.rateToRub ?? null,
-        nominal: cur?.nominal ?? 1,
-        rateFetchedAt: cur?.rateFetchedAt ?? null,
-        included: !excluded.has(a.id),
-        hasRate: convertedRub != null,
-      };
-    });
+  cancelDelete(): void {
+    this.showDeleteDialog.set(false);
+    this.deleteTarget.set(null);
+  }
+
+  confirmDelete(): void {
+    const row = this.deleteTarget();
+    if (!row) return;
+    this.accountsService.deleteAccount(row.id, message =>
+      this.toast('Счёт не удалён', message));
+    this.cancelDelete();
+  }
+
+  readonly showArchiveDialog = signal(false);
+  readonly archiveTarget = signal<AccountRow | null>(null);
+
+  openArchive(row: AccountRow): void {
+    this.archiveTarget.set(row);
+    this.showArchiveDialog.set(true);
+  }
+
+  cancelArchive(): void {
+    this.showArchiveDialog.set(false);
+    this.archiveTarget.set(null);
+  }
+
+  confirmArchive(): void {
+    const row = this.archiveTarget();
+    if (!row) return;
+    this.accountsService.updateAccount(
+      row.id,
+      { isArchived: true },
+      message => this.toast('Счёт не заархивирован', message),
+      () => this.toast('Счёт в архиве', row.name),
+    );
+    this.cancelArchive();
+  }
+
+  restore(row: AccountRow): void {
+    this.accountsService.updateAccount(row.id, { isArchived: false }, message =>
+      this.toast('Не удалось вернуть счёт', message));
+  }
+
+  // ─── Operation dialog ───
+
+  readonly showTxDialog = signal(false);
+  readonly txAttempted = signal(false);
+  txTitle = '';
+  txAmount = '';
+  txDirection: 'expense' | 'income' = 'expense';
+  txCategoryId = '';
+  txAccountId = '';
+  txDate = '';
+
+  /** Returns " · USD" (etc.) for the amount label so the user sees the currency. */
+  txAmountCurrencyHint(): string {
+    const account = this.accountsService.byId().get(this.txAccountId);
+    return ` · ${account?.currencyCode ?? RUB}`;
+  }
+
+  txErrors(): { title?: string; amount?: string } {
+    const errors: { title?: string; amount?: string } = {};
+    if (!this.txTitle.trim()) errors.title = 'Введите описание';
+    const value = parseAmount(this.txAmount);
+    if (value === null || value <= 0) errors.amount = 'Введите сумму больше нуля';
+    return errors;
+  }
+
+  openTxDialog(presetAccountId?: string): void {
+    this.txTitle = '';
+    this.txAmount = '';
+    this.txDirection = 'expense';
+    this.txCategoryId = '';
+    this.txAccountId = presetAccountId
+      ?? this.defaultAccount()?.id
+      ?? this.accountsService.postable()[0]?.id
+      ?? OFF_LEDGER;
+    this.txDate = '';
+    this.txAttempted.set(false);
+    this.showTxDialog.set(true);
+  }
+
+  closeTxDialog(): void {
+    this.showTxDialog.set(false);
+    this.txAttempted.set(false);
+  }
+
+  saveTransaction(): void {
+    const errors = this.txErrors();
+    if (Object.keys(errors).length > 0) {
+      this.txAttempted.set(true);
+      return;
+    }
+
+    const title = this.txTitle.trim();
+    // Amount is in the account's own currency (decimal, NOT kopecks).
+    // Crypto needs sub-cent precision, so the parsed value is kept as-is.
+    const value = parseAmount(this.txAmount) ?? 0;
+    const signed = this.txDirection === 'expense' ? -Math.abs(value) : Math.abs(value);
+    const accountId = this.txAccountId || null;
+    const account = accountId ? this.accountsService.byId().get(accountId) : undefined;
+
+    this.accountsService.createTransaction(
+      {
+        accountId,
+        // The server derives it from the account; without one it is required.
+        ...(accountId ? {} : { currencyCode: RUB }),
+        title,
+        amount: signed,
+        categoryId: this.txCategoryId || null,
+        occurredOn: this.txDate || null,
+      },
+      created => {
+        const where = account ? account.name : 'вне учёта';
+        this.toast(
+          created.amount < 0 ? 'Расход добавлен' : 'Доход добавлен',
+          `${created.title} · ${this.formatMoney(Math.abs(created.amount), created.currencyCode)} · ${where}`,
+        );
+      },
+      message => this.toast('Операция не создана', message),
+    );
+    this.closeTxDialog();
+  }
+
+  // ─── Adjustment dialog ───
+
+  readonly showAdjustDialog = signal(false);
+  readonly adjustTarget = signal<AccountRow | null>(null);
+  readonly adjustAttempted = signal(false);
+  adjustAmount = '';
+  adjustTitle = '';
+  adjustDate = '';
+
+  /** What the balance becomes if the typed delta is applied. */
+  readonly adjustPreview = computed(() => {
+    const row = this.adjustTarget();
+    const delta = parseAmount(this.adjustAmount);
+    if (!row || delta === null || delta === 0) return null;
+    return this.formatMoney(row.balance + delta, row.currencyCode);
   });
 
-  /** All-time totals breakdown for the hero card. */
-  readonly summary = computed(() => {
-    const rows = this.rows();
-    const included = rows.filter(r => r.included && r.hasRate);
-    const excluded = rows.filter(r => !r.included);
-    const noRate = rows.filter(r => !r.hasRate);
-    return {
-      includedSum: included.reduce((s, r) => s + (r.convertedRub ?? 0), 0),
-      includedCount: included.length,
-      excludedSum: excluded
-        .filter(r => r.hasRate)
-        .reduce((s, r) => s + (r.convertedRub ?? 0), 0),
-      excludedCount: excluded.length,
-      noRateCount: noRate.length,
-      totalAccounts: rows.length,
-    };
+  adjustErrors(): { amount?: string } {
+    const value = parseAmount(this.adjustAmount);
+    if (value === null) return { amount: 'Введите сумму' };
+    if (value === 0) return { amount: 'Поправка не может быть нулевой' };
+    return {};
+  }
+
+  openAdjust(row: AccountRow): void {
+    this.adjustTarget.set(row);
+    this.adjustAmount = '';
+    this.adjustTitle = '';
+    this.adjustDate = '';
+    this.adjustAttempted.set(false);
+    this.showAdjustDialog.set(true);
+  }
+
+  closeAdjustDialog(): void {
+    this.showAdjustDialog.set(false);
+    this.adjustAttempted.set(false);
+    this.adjustTarget.set(null);
+  }
+
+  saveAdjust(): void {
+    const row = this.adjustTarget();
+    if (!row) return;
+    if (Object.keys(this.adjustErrors()).length > 0) {
+      this.adjustAttempted.set(true);
+      return;
+    }
+
+    const amount = parseAmount(this.adjustAmount) ?? 0;
+    const title = this.adjustTitle.trim() || 'Корректировка остатка';
+
+    this.accountsService.createAdjustment(
+      row.id,
+      { title, amount, occurredOn: this.adjustDate || null },
+      () => this.toast(
+        'Остаток поправлен',
+        `${row.name} · ${this.formatMoney(amount, row.currencyCode, 'always')}`,
+      ),
+      message => this.toast('Поправка не применена', message),
+    );
+    this.closeAdjustDialog();
+  }
+
+  // ─── Transfer dialog ───
+
+  readonly showTransferDialog = signal(false);
+  readonly transferAttempted = signal(false);
+  transferFromId = '';
+  transferToId = '';
+  transferFromAmount = '';
+  transferToAmount = '';
+  transferTitle = '';
+  transferDate = '';
+
+  private transferAccount(id: string): Account | undefined {
+    return this.accountsService.byId().get(id);
+  }
+
+  /** `true` when both sides share a currency, so one amount is enough. */
+  readonly transferSameCurrency = computed(() => {
+    const from = this.accountsService.byId().get(this.transferFromId);
+    const to = this.accountsService.byId().get(this.transferToId);
+    return !!from && !!to && from.currencyCode === to.currencyCode;
   });
+
+  transferFromHint(): string {
+    return ` · ${this.transferAccount(this.transferFromId)?.currencyCode ?? ''}`;
+  }
+
+  transferToHint(): string {
+    return ` · ${this.transferAccount(this.transferToId)?.currencyCode ?? ''}`;
+  }
+
+  transferErrors(): { from?: string; to?: string; fromAmount?: string; toAmount?: string; title?: string } {
+    const errors: { from?: string; to?: string; fromAmount?: string; toAmount?: string; title?: string } = {};
+    if (!this.transferFromId) errors.from = 'Выберите счёт списания';
+    if (!this.transferToId) errors.to = 'Выберите счёт зачисления';
+    if (this.transferFromId && this.transferFromId === this.transferToId) {
+      errors.to = 'Счета должны быть разными';
+    }
+    if (!this.transferTitle.trim()) errors.title = 'Введите описание';
+    const from = parseAmount(this.transferFromAmount);
+    if (from === null || from <= 0) errors.fromAmount = 'Введите сумму больше нуля';
+    if (!this.transferSameCurrency()) {
+      const to = parseAmount(this.transferToAmount);
+      if (to === null || to <= 0) errors.toAmount = 'Введите сумму зачисления';
+    }
+    return errors;
+  }
+
+  openTransfer(presetFromId?: string): void {
+    const postable = this.accountsService.postable();
+    this.transferFromId = presetFromId ?? postable[0]?.id ?? '';
+    this.transferToId = postable.find(a => a.id !== this.transferFromId)?.id ?? '';
+    this.transferFromAmount = '';
+    this.transferToAmount = '';
+    this.transferTitle = '';
+    this.transferDate = '';
+    this.transferAttempted.set(false);
+    this.showTransferDialog.set(true);
+  }
+
+  closeTransferDialog(): void {
+    this.showTransferDialog.set(false);
+    this.transferAttempted.set(false);
+  }
+
+  saveTransfer(): void {
+    if (Object.keys(this.transferErrors()).length > 0) {
+      this.transferAttempted.set(true);
+      return;
+    }
+
+    const fromAmount = parseAmount(this.transferFromAmount) ?? 0;
+    // Within one currency the server demands equal amounts — send the same value
+    // rather than asking the user to type it twice.
+    const toAmount = this.transferSameCurrency()
+      ? fromAmount
+      : parseAmount(this.transferToAmount) ?? 0;
+    const from = this.transferAccount(this.transferFromId);
+    const to = this.transferAccount(this.transferToId);
+
+    this.accountsService.createTransfer(
+      {
+        fromAccountId: this.transferFromId,
+        toAccountId: this.transferToId,
+        fromAmount,
+        toAmount,
+        title: this.transferTitle.trim(),
+        occurredOn: this.transferDate || null,
+      },
+      () => this.toast(
+        'Перевод выполнен',
+        `${from?.name ?? ''} → ${to?.name ?? ''} · ${this.formatMoney(fromAmount, from?.currencyCode ?? RUB)}`,
+      ),
+      message => this.toast('Перевод не выполнен', message),
+    );
+    this.closeTransferDialog();
+  }
 
   // ─── Operations history ───
 
   readonly transactions = this.accountsService.transactions;
 
-  /** Account id the history is narrowed to; `''` = all accounts. */
-  readonly txAccountFilter = signal('');
+  /** Account id the history is narrowed to; `'all'` = everything. */
+  readonly txAccountFilter = signal('all');
 
   readonly txFilterOptions = computed<SelectOption[]>(() => [
-    { value: '', label: 'Все счета' },
+    { value: 'all', label: 'Все операции' },
     ...this.accounts().map(a => ({ value: a.id, label: a.name })),
+    { value: 'none', label: 'Вне учёта' },
   ]);
 
-  readonly transactionRows = computed<TransactionRow[]>(() => {
-    const accounts = new Map(this.accounts().map(a => [a.id, a]));
-    const categories = this.categoriesService.byId();
-    const accountFilter = this.txAccountFilter();
+  applyTxFilter(value: string): void {
+    this.txAccountFilter.set(value);
+    if (value === 'all') this.accountsService.loadTransactions();
+    else if (value === 'none') this.accountsService.loadTransactions({ withoutAccount: true });
+    else this.accountsService.loadTransactions({ accountId: value });
+  }
 
-    return this.transactions()
-      .filter(t => !accountFilter || t.accountId === accountFilter)
-      .map(t => {
-        const account = accounts.get(t.accountId);
-        const category = t.categoryId ? categories.get(t.categoryId) : undefined;
-        const currencyCode = account?.currencyCode ?? '';
-        return {
-          id: t.id,
-          title: t.title,
-          amount: t.amount,
-          formattedAmount: this.currenciesService.format(t.amount, currencyCode, 'always'),
-          isExpense: t.amount < 0,
-          dateLabel: this.formatTxDate(t.date),
-          accountId: t.accountId,
-          accountName: account?.name ?? 'Удалённый счёт',
-          category: category
-            ? { name: category.name, icon: category.icon, bg: category.bg, color: category.color }
-            : null,
-        };
-      });
+  readonly transactionRows = computed<TransactionRow[]>(() => {
+    const accounts = this.accountsService.byId();
+    const categories = this.categoriesService.byId();
+
+    return this.transactions().map(t => {
+      const account = t.accountId ? accounts.get(t.accountId) : undefined;
+      const category = t.categoryId ? categories.get(t.categoryId) : undefined;
+      return {
+        id: t.id,
+        version: t.version,
+        title: t.title,
+        amount: t.amount,
+        formattedAmount: this.formatMoney(t.amount, t.currencyCode, 'always'),
+        kind: t.kind,
+        kindLabel: kindLabel(t.kind),
+        icon: operationIcon(t.kind, category?.icon, t.amount),
+        isEditable: t.kind === 'expense' || t.kind === 'income',
+        isExpense: t.amount < 0,
+        isOffLedger: t.accountId === null,
+        rubNote: this.rubNote(t),
+        dateLabel: formatTxDate(t.occurredOn),
+        accountName: t.accountId === null
+          ? 'Вне учёта'
+          : account?.name ?? 'Архивный счёт',
+        category: category
+          ? { name: category.name, icon: category.icon, bg: category.bg, color: category.color }
+          : null,
+      };
+    });
   });
 
-  /** `25 июля`, with the year appended once it isn't the current one. */
-  private formatTxDate(iso: string): string {
-    const date = new Date(`${iso}T00:00:00`);
-    if (Number.isNaN(date.getTime())) return iso;
-    const sameYear = date.getFullYear() === new Date().getFullYear();
-    return new Intl.DateTimeFormat('ru-RU', {
-      day: 'numeric',
-      month: 'long',
-      ...(sameYear ? {} : { year: 'numeric' }),
-    }).format(date);
+  /** `≈ 4 500,00 ₽` for a non-RUB operation, using the rate frozen on it. */
+  private rubNote(t: AccountTransaction): string {
+    if (t.currencyCode === RUB) return '';
+    if (t.amountRub === null) return 'курс не найден';
+    return `≈ ${formatRub(Math.abs(t.amountRub))}`;
   }
 
   // ─── Delete an operation ───
@@ -236,183 +687,17 @@ export class AccountsPageComponent implements OnInit {
   confirmTxDelete(): void {
     const row = this.txDeleteTarget();
     if (!row) return;
-    this.accountsService.deleteAccountTransaction(row.id);
+    this.accountsService.deleteTransaction(row.id, row.version, message =>
+      this.toast('Операция не удалена', message));
     this.toast('Операция удалена', `${row.title} · ${row.accountName}`);
     this.cancelTxDelete();
   }
 
-  // ─── Lifecycle ───
-
-  ngOnInit(): void {
-    this.currenciesService.load();
-    this.accountsService.loadAccounts();
-    this.accountsService.loadTotal();
-    this.accountsService.loadAccountTransactions();
-    // Needed by the transaction modal; the Finance page may already have them.
-    this.categoriesService.loadOnce();
-  }
-
-  // ─── Toggle inclusion ───
-
-  toggleIncluded(row: AccountRow): void {
-    this.accountsService.toggleIncluded(row.id);
-  }
-
-  // ─── Create / edit dialog ───
-
-  openCreate(): void {
-    this.editingId.set(null);
-    this.formName = '';
-    // Pre-select the first currency (server should always return RUB at least).
-    this.formCurrencyCode = this.currencies()[0]?.code ?? '';
-    this.formBalance = '';
-    this.formAttempted.set(false);
-    this.showFormDialog.set(true);
-  }
-
-  openEdit(row: AccountRow): void {
-    this.editingId.set(row.id);
-    this.formName = row.name;
-    this.formCurrencyCode = row.currencyCode;
-    this.formBalance = row.balance.toString().replace('.', ',');
-    this.formAttempted.set(false);
-    this.showFormDialog.set(true);
-  }
-
-  closeFormDialog(): void {
-    this.showFormDialog.set(false);
-    this.formAttempted.set(false);
-  }
-
-  saveForm(): void {
-    const errors = this.formErrors();
-    if (Object.keys(errors).length > 0) {
-      // Surface inline errors and bail. The button itself is not disabled
-      // because we want the user to discover what's wrong by clicking.
-      this.formAttempted.set(true);
-      return;
-    }
-
-    const name = this.formName.trim();
-    const balance = parseAmount(this.formBalance) ?? 0;
-
-    const editingId = this.editingId();
-    if (editingId) {
-      this.accountsService.updateAccount(editingId, {
-        name,
-        currencyCode: this.formCurrencyCode,
-        balance,
-      });
-      this.toast('Счёт обновлён', `${name} · ${this.formCurrencyCode}`);
-    } else {
-      this.accountsService.createAccount(
-        { name, currencyCode: this.formCurrencyCode, balance },
-        (created) => this.toast('Счёт создан', `${created.name} · ${created.currencyCode}`),
-      );
-    }
-    this.closeFormDialog();
-  }
-
-  // ─── Delete dialog ───
-
-  openDelete(row: AccountRow): void {
-    this.deleteTargetId.set(row.id);
-    this.deleteTargetName.set(row.name);
-    this.showDeleteDialog.set(true);
-  }
-
-  cancelDelete(): void {
-    this.showDeleteDialog.set(false);
-    this.deleteTargetId.set(null);
-  }
-
-  confirmDelete(): void {
-    const id = this.deleteTargetId();
-    const name = this.deleteTargetName();
-    if (!id) return;
-    this.accountsService.deleteAccount(id);
-    this.toast('Счёт удалён', name);
-    this.cancelDelete();
-  }
-
-  // ─── Transaction dialog (always `fromBalance: false`; account is required) ───
-  readonly showTxDialog = signal(false);
-  readonly txAttempted = signal(false);
-  txTitle = '';
-  txAmount = '';
-  txType: 'expense' | 'income' = 'expense';
-  txCategoryId = '';
-  txAccountId = '';
-  txDate = '';
-
-  /** Returns " · USD" (etc.) for the amount label so the user sees the currency. */
-  txAmountCurrencyHint(): string {
-    const a = this.accounts().find(x => x.id === this.txAccountId);
-    return a ? ` · ${a.currencyCode}` : '';
-  }
-
-  txErrors(): { title?: string; amount?: string; account?: string } {
-    const errors: { title?: string; amount?: string; account?: string } = {};
-    if (!this.txTitle.trim()) errors.title = 'Введите описание';
-    const v = parseAmount(this.txAmount);
-    if (v === null || v <= 0) errors.amount = 'Введите сумму больше нуля';
-    if (!this.txAccountId) errors.account = 'Выберите счёт';
-    return errors;
-  }
-
-  openTxDialog(presetAccountId?: string): void {
-    this.txTitle = '';
-    this.txAmount = '';
-    this.txType = 'expense';
-    this.txCategoryId = '';
-    this.txAccountId = presetAccountId ?? this.accounts()[0]?.id ?? '';
-    this.txDate = '';
-    this.txAttempted.set(false);
-    this.showTxDialog.set(true);
-  }
-
-  closeTxDialog(): void {
-    this.showTxDialog.set(false);
-    this.txAttempted.set(false);
-  }
-
-  saveTransaction(): void {
-    const errors = this.txErrors();
-    if (Object.keys(errors).length > 0) {
-      this.txAttempted.set(true);
-      return;
-    }
-
-    const title = this.txTitle.trim();
-    // Amount is in the account's native currency (decimal — NOT kopecks).
-    // Crypto needs sub-cent precision, so we keep the parsed float as-is.
-    const value = parseAmount(this.txAmount) ?? 0;
-    const signed = this.txType === 'expense' ? -Math.abs(value) : Math.abs(value);
-
-    const account = this.accounts().find(a => a.id === this.txAccountId);
-
-    this.accountsService.createAccountTransaction(
-      {
-        accountId: this.txAccountId,
-        title,
-        amount: signed,
-        categoryId: this.txCategoryId || null,
-        // Server expects an ISO datetime or `null` for "now".
-        date: this.txDate ? new Date(`${this.txDate}T00:00:00`).toISOString() : null,
-      },
-      (created) => {
-        const accName = account?.name ?? '';
-        const cur = account?.currencyCode ?? '';
-        this.toast(
-          created.amount < 0 ? 'Расход добавлен' : 'Доход добавлен',
-          `${created.title} · ${this.formatBalance(Math.abs(created.amount), cur)} · ${accName}`,
-        );
-      },
-    );
-    this.closeTxDialog();
-  }
-
   // ─── Formatters (template-facing thin wrappers over features/money) ───
+
+  formatMoney(value: number, currencyCode: string, sign: 'auto' | 'always' = 'auto'): string {
+    return this.currenciesService.format(value, currencyCode, sign);
+  }
 
   formatBalance(value: number, currencyCode: string): string {
     return this.currenciesService.format(value, currencyCode);
@@ -430,7 +715,39 @@ export class AccountsPageComponent implements OnInit {
     return formatRate(row.currencyCode, row.rateToRub, row.nominal);
   }
 
+  scopeLabel(scope: AccountScope): string {
+    return scope === 'shared' ? 'Общий' : 'Личный';
+  }
+
   private toast(title: string, message = ''): void {
     this.notifications.showToast({ type: 'finance', title, message });
   }
+}
+
+function kindLabel(kind: AccountTransactionKind): string {
+  switch (kind) {
+    case 'transfer':   return 'Перевод';
+    case 'adjustment': return 'Корректировка';
+    case 'income':     return 'Доход';
+    default:           return 'Расход';
+  }
+}
+
+/** Service operations get their own glyph; ordinary ones fall back to the category. */
+function operationIcon(kind: AccountTransactionKind, categoryIcon: string | undefined, amount: number): string {
+  if (kind === 'transfer') return 'swap_horiz';
+  if (kind === 'adjustment') return 'tune';
+  return categoryIcon ?? (amount < 0 ? 'arrow_outward' : 'arrow_downward');
+}
+
+/** `25 июля`, with the year appended once it isn't the current one. */
+function formatTxDate(iso: string): string {
+  const date = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return iso;
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return new Intl.DateTimeFormat('ru-RU', {
+    day: 'numeric',
+    month: 'long',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  }).format(date);
 }
