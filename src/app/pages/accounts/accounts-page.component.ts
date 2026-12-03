@@ -13,13 +13,9 @@ import { CurrencyKind, RUB } from '../../features/money/models/money.models';
 import { CategoriesService } from '../../features/categories/data/categories.service';
 import { NotificationService } from '../../features/notifications/data/notification.service';
 import { UserService } from '../../features/user/data/user.service';
-import {
-  Account,
-  AccountScope,
-  AccountTransaction,
-  AccountTransactionKind,
-  AccountsTotalItem,
-} from '../../features/accounts/models/account.models';
+import { Account, AccountScope, AccountsTotalItem } from '../../features/accounts/models/account.models';
+import { OperationsListComponent } from '../../features/accounts/ui/operations-list/operations-list.component';
+import { AccountsAnalyticsComponent } from '../../features/accounts/ui/accounts-analytics/accounts-analytics.component';
 
 /** `''` in the account pickers means "вне учёта" — an operation with no account. */
 const OFF_LEDGER = '';
@@ -45,28 +41,6 @@ interface AccountRow {
   hasRate: boolean;
 }
 
-/** A single operation, resolved against its account and category for display. */
-interface TransactionRow {
-  id: string;
-  version: number;
-  title: string;
-  amount: number;
-  formattedAmount: string;
-  kind: AccountTransactionKind;
-  kindLabel: string;
-  /** Material Symbols ligature; resolved here so the template stays declarative. */
-  icon: string;
-  /** Only plain expenses and incomes can be edited or deleted. */
-  isEditable: boolean;
-  isExpense: boolean;
-  isOffLedger: boolean;
-  /** RUB equivalent note for a non-RUB operation; empty for RUB. */
-  rubNote: string;
-  dateLabel: string;
-  accountName: string;
-  category: { name: string; color: string } | null;
-}
-
 @Component({
   selector: 'app-accounts-page',
   standalone: true,
@@ -78,6 +52,8 @@ interface TransactionRow {
     SelectComponent,
     DatePickerComponent,
     FormsModule,
+    OperationsListComponent,
+    AccountsAnalyticsComponent,
   ],
   templateUrl: './accounts-page.component.html',
   styleUrl: './accounts-page.component.scss',
@@ -200,9 +176,10 @@ export class AccountsPageComponent implements OnInit {
     this.accountsService.loadAccounts();
     this.accountsService.loadTotal();
     this.accountsService.loadDefaultAccount();
-    this.accountsService.loadTransactions();
-    // Needed by the operation dialog; the Finance page may already have them.
+    // Needed by the operation dialog and the category filter.
     this.categoriesService.loadOnce();
+    // Needed by the "кто внёс" filter; skipped when already loaded.
+    if (this.userService.members().length === 0) this.userService.loadMembers();
   }
 
   // ─── Account flags ───
@@ -611,88 +588,6 @@ export class AccountsPageComponent implements OnInit {
     this.closeTransferDialog();
   }
 
-  // ─── Operations history ───
-
-  readonly transactions = this.accountsService.transactions;
-
-  /** Account id the history is narrowed to; `'all'` = everything. */
-  readonly txAccountFilter = signal('all');
-
-  readonly txFilterOptions = computed<SelectOption[]>(() => [
-    { value: 'all', label: 'Все операции' },
-    ...this.accounts().map(a => ({ value: a.id, label: a.name })),
-    { value: 'none', label: 'Вне учёта' },
-  ]);
-
-  applyTxFilter(value: string): void {
-    this.txAccountFilter.set(value);
-    if (value === 'all') this.accountsService.loadTransactions();
-    else if (value === 'none') this.accountsService.loadTransactions({ withoutAccount: true });
-    else this.accountsService.loadTransactions({ accountId: value });
-  }
-
-  readonly transactionRows = computed<TransactionRow[]>(() => {
-    const accounts = this.accountsService.byId();
-    const categories = this.categoriesService.byId();
-
-    return this.transactions().map(t => {
-      const account = t.accountId ? accounts.get(t.accountId) : undefined;
-      const category = t.categoryId ? categories.get(t.categoryId) : undefined;
-      return {
-        id: t.id,
-        version: t.version,
-        title: t.title,
-        amount: t.amount,
-        formattedAmount: this.formatMoney(t.amount, t.currencyCode, 'always'),
-        kind: t.kind,
-        kindLabel: kindLabel(t.kind),
-        icon: operationIcon(t.kind, category?.icon, t.amount),
-        isEditable: t.kind === 'expense' || t.kind === 'income',
-        isExpense: t.amount < 0,
-        isOffLedger: t.accountId === null,
-        rubNote: this.rubNote(t),
-        dateLabel: formatTxDate(t.occurredOn),
-        accountName: t.accountId === null
-          ? 'Вне учёта'
-          : account?.name ?? 'Архивный счёт',
-        // Only the colour is used: the icon is resolved above and the
-        // category's own background does not survive a theme switch.
-        category: category ? { name: category.name, color: category.color } : null,
-      };
-    });
-  });
-
-  /** `≈ 4 500,00 ₽` for a non-RUB operation, using the rate frozen on it. */
-  private rubNote(t: AccountTransaction): string {
-    if (t.currencyCode === RUB) return '';
-    if (t.amountRub === null) return 'курс не найден';
-    return `≈ ${formatRub(Math.abs(t.amountRub))}`;
-  }
-
-  // ─── Delete an operation ───
-
-  readonly showTxDeleteDialog = signal(false);
-  readonly txDeleteTarget = signal<TransactionRow | null>(null);
-
-  openTxDelete(row: TransactionRow): void {
-    this.txDeleteTarget.set(row);
-    this.showTxDeleteDialog.set(true);
-  }
-
-  cancelTxDelete(): void {
-    this.showTxDeleteDialog.set(false);
-    this.txDeleteTarget.set(null);
-  }
-
-  confirmTxDelete(): void {
-    const row = this.txDeleteTarget();
-    if (!row) return;
-    this.accountsService.deleteTransaction(row.id, row.version, message =>
-      this.toast('Операция не удалена', message));
-    this.toast('Операция удалена', `${row.title} · ${row.accountName}`);
-    this.cancelTxDelete();
-  }
-
   // ─── Formatters (template-facing thin wrappers over features/money) ───
 
   formatMoney(value: number, currencyCode: string, sign: 'auto' | 'always' = 'auto'): string {
@@ -722,32 +617,4 @@ export class AccountsPageComponent implements OnInit {
   private toast(title: string, message = ''): void {
     this.notifications.showToast({ type: 'finance', title, message });
   }
-}
-
-function kindLabel(kind: AccountTransactionKind): string {
-  switch (kind) {
-    case 'transfer':   return 'Перевод';
-    case 'adjustment': return 'Корректировка';
-    case 'income':     return 'Доход';
-    default:           return 'Расход';
-  }
-}
-
-/** Service operations get their own glyph; ordinary ones fall back to the category. */
-function operationIcon(kind: AccountTransactionKind, categoryIcon: string | undefined, amount: number): string {
-  if (kind === 'transfer') return 'swap_horiz';
-  if (kind === 'adjustment') return 'tune';
-  return categoryIcon ?? (amount < 0 ? 'arrow_outward' : 'arrow_downward');
-}
-
-/** `25 июля`, with the year appended once it isn't the current one. */
-function formatTxDate(iso: string): string {
-  const date = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return iso;
-  const sameYear = date.getFullYear() === new Date().getFullYear();
-  return new Intl.DateTimeFormat('ru-RU', {
-    day: 'numeric',
-    month: 'long',
-    ...(sameYear ? {} : { year: 'numeric' }),
-  }).format(date);
 }

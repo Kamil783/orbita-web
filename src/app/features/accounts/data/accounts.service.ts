@@ -53,13 +53,18 @@ export class AccountsService {
   // ─── Server state ───
   readonly accounts = signal<Account[]>([]);
   readonly total = signal<AccountsTotal | null>(null);
-  /** Operations for the current view, newest first (server-side order). */
-  readonly transactions = signal<AccountTransaction[]>([]);
   /** The caller's default account — the one preselected when posting money. */
   readonly defaultAccount = signal<Account | null>(null);
 
   /** View preference: whether archived accounts are listed. Not server state. */
   readonly includeArchived = signal(false);
+
+  /**
+   * Bumped after every successful money change. Views that keep their own slice
+   * of the ledger — a filtered page, an analytics summary — depend on it and
+   * reload, instead of this service trying to patch collections it cannot see.
+   */
+  readonly revision = signal(0);
 
   // ─── Computed ───
 
@@ -149,18 +154,17 @@ export class AccountsService {
   }
 
   deleteAccount(id: string, onError?: (message: string) => void): void {
-    const accountsBackup = this.accounts();
-    const transactionsBackup = this.transactions();
+    const backup = this.accounts();
     this.accounts.update(list => list.filter(a => a.id !== id));
-    // The server cascades the delete to the account's operations; mirror that
-    // locally so the history doesn't keep rows pointing at a gone account.
-    this.transactions.update(list => list.filter(t => t.accountId !== id));
 
     this.http.delete(`${this.apiUrl}/api/Accounts/${id}`).subscribe({
-      next: () => this.loadTotal(),
+      next: () => {
+        this.loadTotal();
+        // The server cascades the delete to the account's operations.
+        this.revision.update(v => v + 1);
+      },
       error: err => {
-        this.accounts.set(accountsBackup);
-        this.transactions.set(transactionsBackup);
+        this.accounts.set(backup);
         onError?.(messageOf(err));
       },
     });
@@ -177,11 +181,6 @@ export class AccountsService {
   }
 
   // ─── Operations ───
-
-  loadTransactions(query: TransactionQuery = {}): void {
-    this.http.get<AccountTransaction[]>(`${this.apiUrl}/api/Accounts/transactions`, { params: toParams(query) })
-      .subscribe(list => this.transactions.set(list));
-  }
 
   loadTransactionPage(
     query: TransactionQuery,
@@ -207,9 +206,9 @@ export class AccountsService {
     this.http.post<AccountTransaction>(`${this.apiUrl}/api/Accounts/transactions`, dto, idempotent())
       .subscribe({
         next: created => {
-          this.transactions.update(list => [created, ...list]);
           // Server atomically adjusts Account.Balance — refresh local view.
           this.refresh();
+          this.revision.update(v => v + 1);
           onSuccess?.(created);
         },
         error: err => onError?.(messageOf(err)),
@@ -225,43 +224,25 @@ export class AccountsService {
     dto: UpdateAccountTransactionDto,
     onError?: (message: string) => void,
   ): void {
-    const backup = this.transactions();
-    this.transactions.update(list => list.map(t => t.id === id
-      ? {
-          ...t,
-          ...(dto.title !== undefined ? { title: dto.title } : {}),
-          ...(dto.amount !== undefined ? { amount: dto.amount } : {}),
-          ...(dto.occurredOn !== undefined ? { occurredOn: dto.occurredOn, date: dto.occurredOn } : {}),
-          ...('categoryId' in dto ? { categoryId: dto.categoryId ?? null } : {}),
-        }
-      : t,
-    ));
-
     this.http.patch<AccountTransaction>(`${this.apiUrl}/api/Accounts/transactions/${id}`, dto)
       .subscribe({
-        next: updated => {
-          this.transactions.update(list => list.map(t => t.id === id ? updated : t));
+        next: () => {
           // Amount may have changed → balance shifted; refresh.
           this.refresh();
+          this.revision.update(v => v + 1);
         },
-        error: err => {
-          this.transactions.set(backup);
-          onError?.(messageOf(err));
-        },
+        error: err => onError?.(messageOf(err)),
       });
   }
 
   deleteTransaction(id: string, version: number, onError?: (message: string) => void): void {
-    const backup = this.transactions();
-    this.transactions.update(list => list.filter(t => t.id !== id));
-
     this.http.delete(`${this.apiUrl}/api/Accounts/transactions/${id}?version=${version}`)
       .subscribe({
-        next: () => this.refresh(),
-        error: err => {
-          this.transactions.set(backup);
-          onError?.(messageOf(err));
+        next: () => {
+          this.refresh();
+          this.revision.update(v => v + 1);
         },
+        error: err => onError?.(messageOf(err)),
       });
   }
 
@@ -275,8 +256,8 @@ export class AccountsService {
       `${this.apiUrl}/api/Accounts/${accountId}/adjustments`, dto, idempotent(),
     ).subscribe({
       next: created => {
-        this.transactions.update(list => [created, ...list]);
         this.refresh();
+        this.revision.update(v => v + 1);
         onSuccess?.(created);
       },
       error: err => onError?.(messageOf(err)),
@@ -291,8 +272,8 @@ export class AccountsService {
     this.http.post<AccountTransfer>(`${this.apiUrl}/api/Accounts/transfers`, dto, idempotent())
       .subscribe({
         next: created => {
-          this.transactions.update(list => [created.outgoing, created.incoming, ...list]);
           this.refresh();
+          this.revision.update(v => v + 1);
           onSuccess?.(created);
         },
         error: err => onError?.(messageOf(err)),

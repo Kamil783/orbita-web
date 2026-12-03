@@ -8,7 +8,6 @@ import { NotificationService } from '../../features/notifications/data/notificat
 import { UserService } from '../../features/user/data/user.service';
 import { ModalOverlayComponent } from '../../shared/ui/modal-overlay/modal-overlay.component';
 import { DatePickerComponent } from '../../shared/ui/date-picker/date-picker.component';
-import { SelectComponent } from '../../shared/ui/select/select.component';
 import { RecurringPopoverComponent } from '../../features/finance/ui/recurring-popover/recurring-popover.component';
 import { SavingsGoalsComponent } from '../../features/finance/ui/savings-goals/savings-goals.component';
 import { ShoppingListsComponent } from '../../features/finance/ui/shopping-lists/shopping-lists.component';
@@ -32,7 +31,7 @@ import { Transaction } from '../../features/finance/models/finance.models';
 @Component({
   selector: 'app-finance-page',
   standalone: true,
-  imports: [AppShellComponent, TopbarComponent, FormsModule, RouterLink, ModalOverlayComponent, DatePickerComponent, SelectComponent, RecurringPopoverComponent, SavingsGoalsComponent, ShoppingListsComponent, TransactionsListComponent, SummaryBarComponent, AnalyticsPanelComponent],
+  imports: [AppShellComponent, TopbarComponent, FormsModule, RouterLink, ModalOverlayComponent, DatePickerComponent, RecurringPopoverComponent, SavingsGoalsComponent, ShoppingListsComponent, TransactionsListComponent, SummaryBarComponent, AnalyticsPanelComponent],
   templateUrl: './finance-page.component.html',
   styleUrl: './finance-page.component.scss',
 })

@@ -459,12 +459,12 @@ $accent-text: var(--color-primary);
 }
 
 .form__input {
-  height: 42px;
-  padding: 0 14px;
-  font-size: 14px;
+  height: var(--control-height);
+  padding: 0 var(--control-padding-x);
+  font-size: var(--control-font-size);
   font-family: inherit;
   border: 1px solid var(--border-color);
-  border-radius: 10px;
+  border-radius: var(--control-radius);
   background: var(--surface-input);
   color: var(--text-900);
   outline: none;
@@ -541,7 +541,10 @@ $accent-text: var(--color-primary);
 // ─── Transaction dialog extras ───
 .form__row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  // auto-fit, not `1fr 1fr`: when a field is conditionally hidden — the second
+  // transfer amount within one currency — the remaining one takes the row
+  // instead of leaving a hole.
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: 14px;
 
   > .form__field { min-width: 0; }
@@ -737,138 +740,6 @@ $accent-text: var(--color-primary);
   }
 }
 
-/* ─── Operations history ─── */
-
-.history {
-  margin-top: 28px;
-  background: var(--surface-panel);
-  border: 1px solid var(--border-color);
-  border-radius: 16px;
-  padding: 20px;
-}
-
-.history__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
-}
-
-.history__title {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--text-900);
-}
-
-.history__filter {
-  min-width: 200px;
-}
-
-.history__empty {
-  margin: 0;
-  padding: 24px 0;
-  text-align: center;
-  font-size: 14px;
-  color: var(--text-500);
-}
-
-.history__list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.op {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 8px;
-  border-radius: 10px;
-  border-bottom: 1px solid var(--border-light);
-
-  &:last-child { border-bottom: 0; }
-  &:hover {
-    background: var(--surface-hover);
-
-    .op__delete { opacity: 1; }
-  }
-}
-
-.op__icon {
-  flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  // Derived from the icon colour instead of the category's own `bg`, which is a
-  // light-theme hex and stayed pale in dark mode. Same trick as
-  // `.transaction__icon` on the finance page.
-  background: color-mix(in srgb, currentColor 14%, transparent);
-
-  .material-symbols-outlined { font-size: 20px; }
-}
-
-.op__text {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.op__title {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-900);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.op__meta {
-  font-size: 12px;
-  color: var(--text-500);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.op__amount {
-  flex: 0 0 auto;
-  font-size: 14px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-success);
-
-  &--expense { color: var(--text-900); }
-}
-
-.op__delete {
-  flex: 0 0 auto;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-
-  &:focus-visible { opacity: 1; }
-}
-
-@media (max-width: 768px) {
-  .history { padding: 16px; }
-
-  .history__head {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .history__filter { min-width: 0; }
-
-  .op__delete { opacity: 1; }
-}
-
 /* ─── Hero actions (several buttons) ─── */
 
 .hero__actions {
@@ -929,32 +800,6 @@ $accent-text: var(--color-primary);
   cursor: pointer;
 
   input { cursor: pointer; }
-}
-
-/* ─── Service operations (transfer / adjustment) ─── */
-
-.op--service {
-  .op__amount { color: var(--text-500); }
-}
-
-.op__kind {
-  margin-left: 8px;
-  padding: 1px 7px;
-  border-radius: 9999px;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  background: var(--surface-muted);
-  color: var(--text-500);
-}
-
-.op__locked {
-  flex: 0 0 auto;
-  width: 32px;
-  font-size: 16px;
-  color: var(--text-400);
-  text-align: center;
 }
 
 /* ─── Explanatory note inside a dialog ─── */

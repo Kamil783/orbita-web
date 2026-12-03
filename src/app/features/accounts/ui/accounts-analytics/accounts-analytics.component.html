@@ -1,0 +1,73 @@
+<section class="analytics">
+  <header class="analytics__head">
+    <h2 class="analytics__title">Аналитика</h2>
+    <div class="tab-toggle">
+      @for (p of periods; track p.value) {
+        <button
+          class="tab-toggle__btn"
+          [class.tab-toggle__btn--active]="period() === p.value"
+          type="button"
+          (click)="period.set(p.value)"
+        >
+          {{ p.label }}
+        </button>
+      }
+    </div>
+  </header>
+
+  @if (!hasData()) {
+    <p class="analytics__empty">За этот период операций нет.</p>
+  } @else {
+    <div class="analytics__totals">
+      <div class="total">
+        <span class="total__label">Доходы</span>
+        <span class="total__value total__value--income">{{ formatRub(income()) }}</span>
+      </div>
+      <div class="total">
+        <span class="total__label">Расходы</span>
+        <span class="total__value total__value--expense">{{ formatRub(expense()) }}</span>
+      </div>
+      <div class="total">
+        <span class="total__label">Разница</span>
+        <span class="total__value" [class.total__value--expense]="net() < 0">
+          {{ formatRub(net()) }}
+        </span>
+      </div>
+    </div>
+
+    @if (caveats().length > 0) {
+      <ul class="analytics__caveats">
+        @for (note of caveats(); track note) {
+          <li>{{ note }}</li>
+        }
+      </ul>
+    }
+
+    <div class="analytics__chart">
+      <canvas #flowChart></canvas>
+    </div>
+
+    @if (topCategories().length > 0) {
+      <div class="breakdown">
+        <h3 class="breakdown__title">Расходы по категориям</h3>
+        <ul class="breakdown__list">
+          @for (c of topCategories(); track c.name) {
+            <li class="breakdown__row">
+              <span class="breakdown__dot" [style.background]="c.color"></span>
+              <span class="breakdown__name">{{ c.name }}</span>
+              <span class="breakdown__bar">
+                <span
+                  class="breakdown__fill"
+                  [style.width.%]="c.share"
+                  [style.background]="c.color"
+                ></span>
+              </span>
+              <span class="breakdown__share">{{ c.share }}%</span>
+              <span class="breakdown__value">{{ formatRub(c.expenseRub) }}</span>
+            </li>
+          }
+        </ul>
+      </div>
+    }
+  }
+</section>

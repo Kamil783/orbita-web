@@ -1,0 +1,141 @@
+<section class="ops-block">
+  <header class="ops-block__head">
+    <h2 class="ops-block__title">Операции</h2>
+    @if (rangeLabel()) {
+      <span class="ops-block__count">{{ rangeLabel() }}</span>
+    }
+  </header>
+
+  <div class="ops-filters">
+    <label class="ops-filters__field">
+      <span class="ops-filters__label">Счёт</span>
+      <app-select
+        [options]="accountOptions()"
+        [ngModel]="accountFilter()"
+        (ngModelChange)="setAccountFilter($event)"
+      ></app-select>
+    </label>
+
+    <label class="ops-filters__field">
+      <span class="ops-filters__label">Категория</span>
+      <app-select
+        [options]="categoryOptions()"
+        [ngModel]="categoryFilter()"
+        (ngModelChange)="setCategoryFilter($event)"
+      ></app-select>
+    </label>
+
+    @if (!isSolo()) {
+      <label class="ops-filters__field">
+        <span class="ops-filters__label">Кто внёс</span>
+        <app-select
+          [options]="authorOptions()"
+          [ngModel]="authorFilter()"
+          (ngModelChange)="setAuthorFilter($event)"
+        ></app-select>
+      </label>
+    }
+
+    <label class="ops-filters__field">
+      <span class="ops-filters__label">С</span>
+      <app-date-picker
+        [ngModel]="from()"
+        (ngModelChange)="setFrom($event)"
+        placeholder="Начало"
+        dropdownAlign="left"
+      ></app-date-picker>
+    </label>
+
+    <label class="ops-filters__field">
+      <span class="ops-filters__label">По</span>
+      <app-date-picker
+        [ngModel]="to()"
+        (ngModelChange)="setTo($event)"
+        placeholder="Конец"
+        dropdownAlign="right"
+      ></app-date-picker>
+    </label>
+
+    @if (hasActiveFilters()) {
+      <button class="ops-filters__reset" type="button" (click)="resetFilters()">
+        <span class="material-symbols-outlined">close</span>
+        Сбросить
+      </button>
+    }
+  </div>
+
+  @if (rows().length === 0) {
+    <p class="ops-block__empty">
+      {{ hasActiveFilters() ? 'Под фильтр ничего не попало.' : 'Операций пока нет.' }}
+    </p>
+  } @else {
+    <ul class="ops-list" [class.ops-list--loading]="loading()">
+      @for (t of rows(); track t.id) {
+        <li class="op" [class.op--service]="!t.isEditable">
+          <span class="op__icon" [style.color]="t.iconColor">
+            <span class="material-symbols-outlined">{{ t.icon }}</span>
+          </span>
+
+          <div class="op__text">
+            <span class="op__title">
+              {{ t.title }}
+              @if (!t.isEditable) {
+                <span class="op__kind">{{ t.kindLabel }}</span>
+              }
+            </span>
+            <span class="op__meta">
+              {{ t.dateLabel }} · {{ t.accountName }}
+              @if (t.categoryName) { · {{ t.categoryName }} }
+              @if (t.authorName) { · {{ t.authorName }} }
+              @if (t.rubNote) { · {{ t.rubNote }} }
+            </span>
+          </div>
+
+          <span class="op__amount" [class.op__amount--expense]="t.isExpense">
+            {{ t.formattedAmount }}
+          </span>
+
+          @if (t.isEditable) {
+            <button
+              class="iconbtn iconbtn--danger op__delete"
+              type="button"
+              title="Удалить операцию"
+              (click)="openDelete(t)"
+            >
+              <span class="material-symbols-outlined">delete</span>
+            </button>
+          } @else {
+            <span class="op__locked material-symbols-outlined" title="Служебная операция: правится только отменой">
+              lock
+            </span>
+          }
+        </li>
+      }
+    </ul>
+
+    @if (totalPages() > 1) {
+      <nav class="pager">
+        <button class="pager__btn" type="button" [disabled]="!canPrev()" (click)="prevPage()">
+          <span class="material-symbols-outlined">chevron_left</span>
+          Назад
+        </button>
+        <span class="pager__label">Страница {{ page() }} из {{ totalPages() }}</span>
+        <button class="pager__btn" type="button" [disabled]="!canNext()" (click)="nextPage()">
+          Вперёд
+          <span class="material-symbols-outlined">chevron_right</span>
+        </button>
+      </nav>
+    }
+  }
+</section>
+
+@if (showDeleteDialog()) {
+  <app-confirm-dialog
+    icon="delete"
+    title="Удалить операцию?"
+    [message]="'Операция «' + (deleteTarget()?.title ?? '') + '» будет удалена, баланс счёта пересчитается.'"
+    confirmText="Удалить"
+    (cancel)="cancelDelete()"
+    (confirm)="confirmDelete()"
+  ></app-confirm-dialog>
+}
