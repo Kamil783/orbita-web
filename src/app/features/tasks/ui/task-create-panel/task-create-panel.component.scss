@@ -325,10 +325,6 @@
 }
 
 /* ── Date picker alignment with other inputs ── */
-:host ::ng-deep app-date-picker .dp__input {
-  background: var(--surface-input);
-}
-
 /* ── Estimate input ── */
 .estimate-input {
   display: flex;

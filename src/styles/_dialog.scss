@@ -130,8 +130,8 @@
   height: var(--control-height);
   padding: 0 var(--control-padding-x);
   border-radius: var(--control-radius);
-  border: 1px solid var(--border-color);
-  background: var(--surface-input);
+  border: 1px solid var(--control-border);
+  background: var(--control-bg);
   color: var(--text-900);
   font-size: var(--control-font-size);
   outline: none;

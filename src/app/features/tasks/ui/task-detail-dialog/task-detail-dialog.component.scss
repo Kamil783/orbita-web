@@ -341,10 +341,7 @@
 
 // Align date-picker with .estimate-input — both inputs sit side-by-side in
 // .field-row, so they must match in height, padding, radius and background.
-:host ::ng-deep .field-row app-date-picker .dp__input {
-  border-radius: 8px;
-  background: var(--surface-input);
-}
+:host ::ng-deep .field-row app-date-picker .dp__input { border-radius: 8px; }
 
 .segmented {
   display: inline-flex;

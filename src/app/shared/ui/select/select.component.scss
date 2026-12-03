@@ -10,8 +10,8 @@
   width: 100%;
   height: var(--control-height);
   padding: 0 calc(var(--control-padding-x) + 4px) 0 var(--control-padding-x);
-  background: var(--surface-input);
-  border: 1px solid var(--border-color);
+  background: var(--control-bg);
+  border: 1px solid var(--control-border);
   border-radius: var(--control-radius);
   cursor: pointer;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;

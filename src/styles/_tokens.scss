@@ -61,6 +61,11 @@
   --control-padding-x-sm: 12px;
   --control-radius: 10px;
   --control-font-size: 14px;
+  // A control must read as a control on every surface it can land on. Panel
+  // and muted backgrounds are the same colour as the old `--surface-input`,
+  // so a field on a muted panel disappeared; these two never match either.
+  --control-bg: #ffffff;
+  --control-border: #d4dae3;
 
   // Button secondary
   --btn-secondary-bg: #f3f4f6;
@@ -76,6 +81,8 @@
   --surface-input: #202d3c;
   --border-color: #2d3a49;
   --border-light: #243040;
+  --control-bg: #263445;
+  --control-border: #3c4c60;
   --icon-muted: #b4c3d6;
   --text-main: #edf2f7;
   --text-900: #edf2f7;
