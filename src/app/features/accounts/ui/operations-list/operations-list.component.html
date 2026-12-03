@@ -13,6 +13,8 @@
         [options]="accountOptions()"
         [ngModel]="accountFilter()"
         (ngModelChange)="setAccountFilter($event)"
+        placeholder="Все счета"
+        icon="account_balance"
       ></app-select>
     </label>
 
@@ -22,6 +24,8 @@
         [options]="categoryOptions()"
         [ngModel]="categoryFilter()"
         (ngModelChange)="setCategoryFilter($event)"
+        placeholder="Все категории"
+        icon="category"
       ></app-select>
     </label>
 
@@ -32,6 +36,8 @@
           [options]="authorOptions()"
           [ngModel]="authorFilter()"
           (ngModelChange)="setAuthorFilter($event)"
+          placeholder="Все участники"
+          icon="person"
         ></app-select>
       </label>
     }

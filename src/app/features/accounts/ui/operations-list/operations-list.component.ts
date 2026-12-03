@@ -18,8 +18,13 @@ import { DatePickerComponent } from '../../../../shared/ui/date-picker/date-pick
 
 const PAGE_SIZE = 20;
 
-/** `'all'` and `'none'` are view-only values the server filter does not take. */
-const ALL = 'all';
+/**
+ * An empty filter means "no restriction". The select renders an empty value as
+ * its placeholder and hides the clear button, so the neutral state reads as
+ * "Все счета" without an X that would reset an already-neutral filter.
+ */
+const ANY = '';
+/** The one account value the server does not take as an id. */
 const OFF_LEDGER = 'none';
 
 interface OperationRow {
@@ -62,7 +67,7 @@ export class OperationsListComponent {
 
   // ─── Filter ───
 
-  readonly accountFilter = signal(ALL);
+  readonly accountFilter = signal(ANY);
   readonly categoryFilter = signal('');
   readonly authorFilter = signal('');
   readonly from = signal('');
@@ -72,32 +77,29 @@ export class OperationsListComponent {
   readonly pageSize = PAGE_SIZE;
 
   readonly hasActiveFilters = computed(() =>
-    this.accountFilter() !== ALL || !!this.categoryFilter()
+    !!this.accountFilter() || !!this.categoryFilter()
     || !!this.authorFilter() || !!this.from() || !!this.to(),
   );
 
   readonly accountOptions = computed<SelectOption[]>(() => [
-    { value: ALL, label: 'Все счета' },
     ...this.accountsService.accounts().map(a => ({ value: a.id, label: a.name })),
     { value: OFF_LEDGER, label: 'Вне учёта' },
   ]);
 
-  readonly categoryOptions = computed<SelectOption[]>(() => [
-    { value: '', label: 'Все категории' },
-    ...this.categoriesService.categories().map(c => ({ value: c.id, label: c.name })),
-  ]);
+  readonly categoryOptions = computed<SelectOption[]>(() =>
+    this.categoriesService.categories().map(c => ({ value: c.id, label: c.name })),
+  );
 
-  readonly authorOptions = computed<SelectOption[]>(() => [
-    { value: '', label: 'Все участники' },
-    ...this.userService.members().map(m => ({ value: m.id, label: m.name })),
-  ]);
+  readonly authorOptions = computed<SelectOption[]>(() =>
+    this.userService.members().map(m => ({ value: m.id, label: m.name })),
+  );
 
   /** The filter as the server takes it; the view-only values are translated here. */
   private readonly query = computed<TransactionQuery>(() => {
     const account = this.accountFilter();
     return {
       ...(account === OFF_LEDGER ? { withoutAccount: true } : {}),
-      ...(account !== ALL && account !== OFF_LEDGER ? { accountId: account } : {}),
+      ...(account && account !== OFF_LEDGER ? { accountId: account } : {}),
       ...(this.categoryFilter() ? { categoryId: this.categoryFilter() } : {}),
       ...(this.authorFilter() ? { creatorId: this.authorFilter() } : {}),
       ...(this.from() ? { from: this.from() } : {}),
@@ -114,7 +116,7 @@ export class OperationsListComponent {
   setTo(value: string): void { this.to.set(value); this.page.set(1); }
 
   resetFilters(): void {
-    this.accountFilter.set(ALL);
+    this.accountFilter.set(ANY);
     this.categoryFilter.set('');
     this.authorFilter.set('');
     this.from.set('');

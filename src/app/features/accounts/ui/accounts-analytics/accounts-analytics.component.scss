@@ -87,6 +87,15 @@
   height: 260px;
 }
 
+.analytics__chart-note {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-size: 11px;
+  color: var(--text-400);
+  pointer-events: none;
+}
+
 // ─── Category breakdown ───
 
 .breakdown {

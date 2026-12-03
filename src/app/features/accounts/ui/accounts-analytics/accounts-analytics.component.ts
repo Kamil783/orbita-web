@@ -13,11 +13,18 @@ import { Chart, registerables } from 'chart.js';
 import { AccountsService } from '../../data/accounts.service';
 import { TransactionAnalytics } from '../../models/account.models';
 import { CategoriesService } from '../../../categories/data/categories.service';
+import { ThemeService } from '../../../../shared/data/theme.service';
 import { formatRub } from '../../../money/data/money.util';
 
 Chart.register(...registerables);
 
 type Period = 'week' | 'month' | 'year';
+
+interface Bucket {
+  label: string;
+  incomeRub: number;
+  expenseRub: number;
+}
 
 interface CategorySlice {
   name: string;
@@ -41,6 +48,7 @@ interface CategorySlice {
 export class AccountsAnalyticsComponent implements AfterViewInit, OnDestroy {
   private readonly accountsService = inject(AccountsService);
   private readonly categoriesService = inject(CategoriesService);
+  private readonly theme = inject(ThemeService);
 
   @ViewChild('flowChart') flowCanvas?: ElementRef<HTMLCanvasElement>;
   private flowChart: Chart | null = null;
@@ -73,7 +81,8 @@ export class AccountsAnalyticsComponent implements AfterViewInit, OnDestroy {
   });
 
   private readonly draw = effect(() => {
-    this.data();
+    this.buckets();
+    this.theme.theme();   // chart colours are read from CSS variables
     if (!this.viewReady) return;
     // Let Angular render the canvas for the first non-empty result first.
     setTimeout(() => this.renderFlowChart());
@@ -145,33 +154,73 @@ export class AccountsAnalyticsComponent implements AfterViewInit, OnDestroy {
 
   // ─── Chart ───
 
+  /**
+   * Daily bars are only readable over a week. A month became thirty thin
+   * columns with half the labels dropped, so coarser periods are grouped:
+   * a month by week, a year by month.
+   */
+  readonly buckets = computed<Bucket[]>(() => {
+    const daily = this.data()?.daily ?? [];
+    if (daily.length === 0) return [];
+    if (this.period() === 'week') {
+      return daily.map(d => ({ label: shortDate(d.date), incomeRub: d.incomeRub, expenseRub: d.expenseRub }));
+    }
+    const byWeek = this.period() === 'month';
+    const groups = new Map<string, Bucket>();
+    for (const day of daily) {
+      const date = new Date(`${day.date}T00:00:00`);
+      const start = byWeek ? mondayOf(date) : new Date(date.getFullYear(), date.getMonth(), 1);
+      const key = start.toISOString().slice(0, 10);
+      const bucket = groups.get(key)
+        ?? { label: byWeek ? weekLabel(start) : monthLabel(start), incomeRub: 0, expenseRub: 0 };
+      bucket.incomeRub += day.incomeRub;
+      bucket.expenseRub += day.expenseRub;
+      groups.set(key, bucket);
+    }
+    return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([, bucket]) => bucket);
+  });
+
+  readonly bucketNote = computed(() => {
+    switch (this.period()) {
+      case 'week':  return 'по дням';
+      case 'month': return 'по неделям';
+      default:      return 'по месяцам';
+    }
+  });
+
   private renderFlowChart(): void {
     const canvas = this.flowCanvas?.nativeElement;
-    const data = this.data();
+    const buckets = this.buckets();
     this.flowChart?.destroy();
     this.flowChart = null;
-    if (!canvas || !data || data.daily.length === 0) return;
+    if (!canvas || buckets.length === 0) return;
 
     const style = getComputedStyle(document.documentElement);
-    const grid = style.getPropertyValue('--border-light').trim() || 'rgba(0,0,0,.08)';
-    const text = style.getPropertyValue('--text-500').trim() || '#6b7280';
+    const read = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
+    const grid = read('--border-light', 'rgba(0,0,0,.08)');
+    const text = read('--text-500', '#6b7280');
+    const panel = read('--surface-panel', '#ffffff');
+    const strong = read('--text-900', '#111827');
+    const border = read('--border-color', '#e5e7eb');
 
     this.flowChart = new Chart(canvas, {
       type: 'bar',
       data: {
-        labels: data.daily.map(d => shortDate(d.date)),
+        labels: buckets.map(b => b.label),
         datasets: [
           {
             label: 'Доходы',
-            data: data.daily.map(d => d.incomeRub),
-            backgroundColor: 'rgba(16, 185, 129, 0.75)',
+            data: buckets.map(b => b.incomeRub),
+            backgroundColor: 'rgba(16, 185, 129, 0.8)',
             borderRadius: 4,
+            maxBarThickness: 28,
           },
           {
             label: 'Расходы',
-            data: data.daily.map(d => d.expenseRub),
-            backgroundColor: 'rgba(239, 68, 68, 0.75)',
+            data: buckets.map(b => b.expenseRub),
+            backgroundColor: 'rgba(239, 68, 68, 0.8)',
             borderRadius: 4,
+            maxBarThickness: 28,
           },
         ],
       },
@@ -182,22 +231,62 @@ export class AccountsAnalyticsComponent implements AfterViewInit, OnDestroy {
         plugins: {
           legend: { labels: { color: text, boxWidth: 12, boxHeight: 12, usePointStyle: true } },
           tooltip: {
+            // Chart.js defaults to a dark tooltip, which disappears on the
+            // dark theme; follow the app's own surfaces instead.
+            backgroundColor: panel,
+            titleColor: strong,
+            bodyColor: strong,
+            borderColor: border,
+            borderWidth: 1,
+            padding: 10,
+            displayColors: true,
+            usePointStyle: true,
             callbacks: {
-              label: item => `${item.dataset.label}: ${formatRub(item.parsed.y ?? 0)}`,
+              // A zero row is noise: "Доходы: 0,00 ₽" on a pure spending day.
+              label: item => item.parsed.y
+                ? `${item.dataset.label}: ${formatRub(item.parsed.y)}`
+                : '',
             },
           },
         },
         scales: {
-          x: { grid: { display: false }, ticks: { color: text, maxRotation: 0, autoSkipPadding: 16 } },
+          x: { grid: { display: false }, ticks: { color: text, maxRotation: 0, autoSkipPadding: 12 } },
           y: {
             beginAtZero: true,
             grid: { color: grid },
-            ticks: { color: text, callback: value => formatRub(Number(value)) },
+            // Compact: a full "50 000,00 ₽" on every gridline crowds the axis.
+            ticks: { color: text, callback: value => compactRub(Number(value)) },
           },
         },
       },
     });
   }
+}
+
+const COMPACT = new Intl.NumberFormat('ru-RU', { notation: 'compact', maximumFractionDigits: 1 });
+
+function compactRub(value: number): string {
+  return value === 0 ? '0' : `${COMPACT.format(value)} \u20BD`;
+}
+
+/** Monday of the week the date falls in. */
+function mondayOf(date: Date): Date {
+  const day = date.getDay();
+  const shift = day === 0 ? 6 : day - 1;
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() - shift);
+}
+
+function weekLabel(monday: Date): string {
+  const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+  const day = new Intl.DateTimeFormat('ru-RU', { day: 'numeric' });
+  const dayMonth = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
+  return monday.getMonth() === sunday.getMonth()
+    ? `${day.format(monday)}\u2013${dayMonth.format(sunday)}`
+    : `${dayMonth.format(monday)}\u2013${dayMonth.format(sunday)}`;
+}
+
+function monthLabel(first: Date): string {
+  return new Intl.DateTimeFormat('ru-RU', { month: 'short' }).format(first);
 }
 
 function iso(date: Date): string {
