@@ -326,8 +326,6 @@
 
 /* ── Date picker alignment with other inputs ── */
 :host ::ng-deep app-date-picker .dp__input {
-  height: 42px;
-  padding: 0 14px;
   background: var(--surface-input);
 }
 

@@ -127,13 +127,13 @@
 
 .field__input {
   width: 100%;
-  height: 48px;
-  padding: 0 16px;
-  border-radius: 10px;
+  height: var(--control-height);
+  padding: 0 var(--control-padding-x);
+  border-radius: var(--control-radius);
   border: 1px solid var(--border-color);
   background: var(--surface-input);
   color: var(--text-900);
-  font-size: 15px;
+  font-size: var(--control-font-size);
   outline: none;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
   box-sizing: border-box;

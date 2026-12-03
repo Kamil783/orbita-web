@@ -42,17 +42,9 @@
 }
 .tx-filters__select-wrap { flex: 1; min-width: 140px; }
 .tx-filters__row--dates app-date-picker { flex: 1; min-width: 130px; }
-.tx-filters ::ng-deep .dp__input { height: 34px; padding: 0 12px; }
-.tx-filters ::ng-deep .dp__input .material-symbols-outlined { font-size: 16px; }
-.tx-filters ::ng-deep .sel__input {
-  height: 34px;
-  padding: 6px 12px;
-  background: var(--surface-panel);
-}
-.tx-filters ::ng-deep .sel__icon,
-.tx-filters ::ng-deep .sel__chevron { font-size: 16px; }
-.tx-filters ::ng-deep .sel__value,
-.tx-filters ::ng-deep .sel__placeholder { font-size: 13px; }
+// Only the surface differs here; the metrics come from the control tokens so
+// a filter row never mixes heights with the dialogs.
+.tx-filters ::ng-deep .sel__input { background: var(--surface-panel); }
 .tx-filters__actions {
   display: flex; gap: 8px; flex-wrap: wrap;
 }
