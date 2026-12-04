@@ -70,9 +70,9 @@
   gap: 4px;
   height: var(--control-height);
   padding: 0 14px;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--control-border);
   border-radius: var(--control-radius);
-  background: var(--surface-panel);
+  background: var(--control-bg);
   color: var(--text-700);
   font-size: var(--control-font-size);
   font-weight: 600;

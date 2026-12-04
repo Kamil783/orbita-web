@@ -16,6 +16,12 @@ export type TransactionType = 'personal' | 'shared' | 'team';
 export interface Transaction {
   id: string;
   categoryId: string;
+  /**
+   * Who recorded the operation. Optional because older payloads of
+   * `/api/Finance/transactions` did not include it; the author filter checks
+   * for its presence before offering itself.
+   */
+  creatorId?: string;
   title: string;
   date: string;
   amount: number;             // kopecks, negative = expense, positive = income

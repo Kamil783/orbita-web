@@ -44,6 +44,7 @@ export class TransactionsListComponent {
 
   readonly filter = signal<TxSourceFilter>('all');
   readonly categoryFilter = signal('');   // category id, '' = все
+  readonly authorFilter = signal('');     // creator id, '' = все
   readonly dateFrom = signal('');         // ISO 'YYYY-MM-DD'
   readonly dateTo = signal('');           // ISO 'YYYY-MM-DD'
   readonly showFilters = signal(false);
@@ -55,7 +56,20 @@ export class TransactionsListComponent {
   });
 
   readonly hasActiveFilters = computed(() =>
-    !!this.categoryFilter() || !!this.dateFrom() || !!this.dateTo(),
+    !!this.categoryFilter() || !!this.authorFilter() || !!this.dateFrom() || !!this.dateTo(),
+  );
+
+  /**
+   * The author filter needs `creatorId`, which the legacy finance endpoint only
+   * started returning recently. Feature-detect it instead of offering a control
+   * that silently matches nothing against older payloads.
+   */
+  readonly canFilterByAuthor = computed(() =>
+    !this.isSolo() && this.financeService.transactions().some(t => !!t.creatorId),
+  );
+
+  readonly authorFilterOptions = computed(() =>
+    this.userService.members().map(m => ({ value: m.id, label: m.name })),
   );
 
   readonly categoryFilterOptions = computed(() =>
@@ -64,6 +78,7 @@ export class TransactionsListComponent {
 
   resetFilters(): void {
     this.categoryFilter.set('');
+    this.authorFilter.set('');
     this.dateFrom.set('');
     this.dateTo.set('');
   }
@@ -84,6 +99,7 @@ export class TransactionsListComponent {
   readonly filteredTransactions = computed(() => {
     const filter = this.filter();
     const categoryId = this.categoryFilter();
+    const authorId = this.authorFilter();
     const from = this.dateFrom();
     const to = this.dateTo();
 
@@ -93,6 +109,7 @@ export class TransactionsListComponent {
     return this.rows().filter(tx => {
       if (!passesSourceFilter(tx, filter)) return false;
       if (categoryId && tx.categoryId !== categoryId) return false;
+      if (authorId && tx.creatorId !== authorId) return false;
       if (fromTs !== null && tx.timestamp < fromTs) return false;
       if (toTs !== null && tx.timestamp > toTs) return false;
       return true;

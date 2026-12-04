@@ -81,6 +81,19 @@
             icon="category"
           />
         </div>
+        @if (canFilterByAuthor()) {
+          <div class="tx-filters__row">
+            <label class="tx-filters__label">Кто внёс</label>
+            <app-select
+              class="tx-filters__select-wrap"
+              [options]="authorFilterOptions()"
+              [ngModel]="authorFilter()"
+              (ngModelChange)="authorFilter.set($event)"
+              placeholder="Все участники"
+              icon="person"
+            />
+          </div>
+        }
         <div class="tx-filters__row tx-filters__row--dates">
           <label class="tx-filters__label">С</label>
           <app-date-picker [ngModel]="dateFrom()" (ngModelChange)="dateFrom.set($event)" placeholder="Начало" dropdownAlign="left" />
