@@ -23,6 +23,14 @@
   color: var(--text-900);
 }
 
+// The shared tab toggle is painted with the finance yellow. This block lives
+// on the accounts page, which runs on the primary blue — the component's own
+// attribute selector outranks the global rule.
+.tab-toggle__btn--active {
+  background: var(--color-primary);
+  color: #ffffff;
+}
+
 .analytics__empty {
   margin: 0;
   padding: 28px 0;
