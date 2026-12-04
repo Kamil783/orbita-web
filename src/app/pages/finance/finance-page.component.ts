@@ -7,6 +7,7 @@ import { AccountTransactionKind } from '../../features/accounts/models/account.m
 import { CurrenciesService } from '../../features/money/data/currencies.service';
 import { AppShellComponent } from '../../shared/ui/app-shell/app-shell.component';
 import { TopbarComponent } from '../../shared/ui/topbar/topbar.component';
+import { SearchFieldComponent } from '../../shared/ui/search-field/search-field.component';
 import { FinanceService } from '../../features/finance/data/finance.service';
 import { NotificationService } from '../../features/notifications/data/notification.service';
 import { UserService } from '../../features/user/data/user.service';
@@ -20,7 +21,16 @@ import { SummaryBarComponent } from '../../features/finance/ui/summary-bar/summa
 import { TransactionsListComponent } from '../../features/finance/ui/transactions-list/transactions-list.component';
 import { AnalyticsPanelComponent } from '../../features/finance/ui/analytics-panel/analytics-panel.component';
 import { LedgerRow, toLedgerRows } from '../../features/finance/data/transaction.util';
-import { formatKopecks, parseAmount, parsePositiveKopecks } from '../../features/money/data/money.util';
+import { evaluateAmount, formatKopecks, formatMoney, parseAmount, parsePositiveKopecks } from '../../features/money/data/money.util';
+import { matchesSearch, normalizeSearch } from '../../shared/data/search.util';
+
+/**
+ * One line of the category grid: either a category to pick, or the heading
+ * that opens a group of them.
+ */
+type CategoryPickerRow =
+  | { kind: 'group'; label: string }
+  | { kind: 'category'; id: string; name: string; icon: string; color: string };
 import { CategoriesService } from '../../features/categories/data/categories.service';
 import {
   Category,
@@ -45,6 +55,7 @@ import {
     SummaryBarComponent,
     TransactionsListComponent,
     AnalyticsPanelComponent,
+    SearchFieldComponent,
   ],
   templateUrl: './finance-page.component.html',
   styleUrl: './finance-page.component.scss',
@@ -236,9 +247,11 @@ export class FinancePageComponent implements OnInit {
 
   // Transaction form
   txTitle = '';
-  txAmount = '';
+  readonly txAmount = signal('');
   txType: 'expense' | 'income' = 'expense';
-  txCategoryId = '';
+  readonly txCategoryId = signal('');
+  /** Narrows the category grid below it; see `categoryRows`. */
+  readonly categorySearch = signal('');
   // Default `true` — the typical case is that the operation actually moves
   // money through an account. `false` is for record-keeping only.
   txFromBalance = true;
@@ -379,9 +392,10 @@ export class FinancePageComponent implements OnInit {
 
   openTransactionDialog(): void {
     this.txTitle = '';
-    this.txAmount = '';
+    this.txAmount.set('');
     this.txType = 'expense';
-    this.txCategoryId = '';
+    this.txCategoryId.set('');
+    this.categorySearch.set('');
     this.txFromBalance = true;
     this.txAccountId = this.accounts.defaultAccount()?.id
       ?? this.postableAccountOptions()[0]?.value
@@ -396,6 +410,73 @@ export class FinancePageComponent implements OnInit {
     if (!this.txPending) this.showTransactionDialog.set(false);
   }
 
+  /**
+   * What to echo under the amount field. A plain number needs no echo; a sum
+   * does, so you can see the receipt add up before you save it.
+   */
+  readonly amountPreview = computed<{ total: string | null } | null>(() => {
+    const raw = this.txAmount().trim();
+    // Anything beyond digits, separators and a leading sign is arithmetic.
+    if (!/[+*/()]/.test(raw) && !/\d\s*-/.test(raw)) return null;
+    const value = evaluateAmount(raw);
+    // `null` total: it is arithmetic, but not arithmetic that adds up.
+    if (value === null || value <= 0) return { total: null };
+    return { total: formatMoney(value, this.transactionCurrency()) };
+  });
+
+  // ─── Category picker ───
+
+  /** How many of the most-used categories are offered before the full list. */
+  private static readonly FREQUENT_CATEGORIES = 6;
+
+  /** Times each category appears in the ledger — the whole history counts. */
+  private readonly categoryUsage = computed(() => {
+    const counts = new Map<string, number>();
+    for (const tx of this.accounts.transactions()) {
+      if (tx.categoryId) counts.set(tx.categoryId, (counts.get(tx.categoryId) ?? 0) + 1);
+    }
+    return counts;
+  });
+
+  private readonly frequentCategories = computed(() => {
+    const usage = this.categoryUsage();
+    return this.categories()
+      .filter(c => usage.has(c.id))
+      .sort((a, b) => usage.get(b.id)! - usage.get(a.id)!)
+      .slice(0, FinancePageComponent.FREQUENT_CATEGORIES);
+  });
+
+  /**
+   * The grid under the search box. With a term it is a flat list of matches;
+   * without one, the categories this person actually uses come first, so the
+   * common case needs no scrolling and no typing.
+   */
+  readonly categoryRows = computed<CategoryPickerRow[]>(() => {
+    const none = {
+      kind: 'category', id: '', name: 'Без категории', icon: 'receipt', color: '#6b7280',
+    } as const satisfies CategoryPickerRow;
+    const toRow = (c: Category): CategoryPickerRow =>
+      ({ kind: 'category', id: c.id, name: c.name, icon: c.icon, color: c.color });
+
+    const term = normalizeSearch(this.categorySearch());
+    if (term) {
+      const rows = matchesSearch(term, none.name) ? [none] : [];
+      return [...rows, ...this.categories().filter(c => matchesSearch(term, c.name)).map(toRow)];
+    }
+
+    const frequent = this.frequentCategories();
+    if (frequent.length === 0) return [none, ...this.categories().map(toRow)];
+
+    const shown = new Set(frequent.map(c => c.id));
+    return [
+      none,
+      { kind: 'group', label: 'Часто используемые' },
+      ...frequent.map(toRow),
+      { kind: 'group', label: 'Все категории' },
+      ...this.categories().filter(c => !shown.has(c.id)).map(toRow),
+    ];
+  });
+
   /** The currency the amount is typed in: the chosen account's, or RUB. */
   transactionCurrency(): string {
     if (!this.txFromBalance) return 'RUB';
@@ -405,7 +486,7 @@ export class FinancePageComponent implements OnInit {
   saveTransaction(): void {
     if (this.txPending) return;
     const title = this.txTitle.trim();
-    const amount = parseAmount(this.txAmount);
+    const amount = evaluateAmount(this.txAmount());
     if (!title || amount === null || amount <= 0) {
       this.txError = 'Введите описание и положительную сумму.';
       return;
@@ -423,7 +504,7 @@ export class FinancePageComponent implements OnInit {
         currencyCode: this.transactionCurrency(),
         title,
         amount: this.txType === 'expense' ? -amount : amount,
-        categoryId: this.txCategoryId || null,
+        categoryId: this.txCategoryId() || null,
         occurredOn: this.txDate || null,
       },
       () => {

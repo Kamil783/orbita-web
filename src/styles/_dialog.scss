@@ -153,6 +153,19 @@
   color: var(--text-500);
 }
 
+// The running total under an amount field that holds a sum, not a number.
+.field__calc {
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-primary);
+
+  &--invalid {
+    font-weight: 600;
+    color: var(--color-danger);
+  }
+}
+
 .field__input {
   width: 100%;
   height: var(--control-height);
@@ -289,6 +302,11 @@
 // ─── Category select ───
 // Scrollable grid: with many categories the modal would otherwise grow
 // vertically — instead, the grid keeps a fixed height and scrolls.
+.category-select__search {
+  display: block;
+  margin-bottom: 10px;
+}
+
 .category-select {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
@@ -355,4 +373,27 @@
 .category-select__icon {
   font-size: 18px;
   flex-shrink: 0;
+}
+
+// Group headings span the grid, so the categories under one stay in rows.
+.category-select__group {
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-400);
+  text-align: left;
+
+  &:first-child { margin-top: 0; }
+}
+
+.category-select__empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 16px 4px;
+  font-size: 13px;
+  color: var(--text-500);
+  text-align: center;
 }

@@ -113,6 +113,76 @@ export function parseAmount(input: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
+/**
+ * A money amount, or a small sum that produces one: `150+320+45`,
+ * `2*99,90`, `(1200-200)/2`. Written for the operation form, where the
+ * amount is often a receipt's worth of items added up by hand.
+ *
+ * The expression is parsed here, never handed to `eval`: only digits, a
+ * decimal separator, `+ - * / ( )` and spaces get past the first check.
+ * Returns `null` for anything empty, malformed or dividing by zero.
+ */
+export function evaluateAmount(input: string): number | null {
+  const src = input.replace(/\s/g, '').replace(/,/g, '.');
+  if (!src || /[^0-9.+\-*/()]/.test(src)) return null;
+
+  let pos = 0;
+  const at = (): string | undefined => src[pos];
+
+  const number = (): number | null => {
+    const start = pos;
+    while (pos < src.length && /[0-9.]/.test(src[pos])) pos++;
+    if (pos === start) return null;
+    const value = Number(src.slice(start, pos));
+    return Number.isFinite(value) ? value : null;
+  };
+
+  const factor = (): number | null => {
+    const sign = at();
+    if (sign === '+' || sign === '-') {
+      pos++;
+      const operand = factor();
+      return operand === null ? null : (sign === '-' ? -operand : operand);
+    }
+    if (at() === '(') {
+      pos++;
+      const value = sum();
+      if (value === null || at() !== ')') return null;
+      pos++;
+      return value;
+    }
+    return number();
+  };
+
+  const product = (): number | null => {
+    let value = factor();
+    while (value !== null && (at() === '*' || at() === '/')) {
+      const op = src[pos++];
+      const right = factor();
+      if (right === null || (op === '/' && right === 0)) return null;
+      value = op === '*' ? value * right : value / right;
+    }
+    return value;
+  };
+
+  const sum = (): number | null => {
+    let value = product();
+    while (value !== null && (at() === '+' || at() === '-')) {
+      const op = src[pos++];
+      const right = product();
+      if (right === null) return null;
+      value = op === '+' ? value + right : value - right;
+    }
+    return value;
+  };
+
+  const result = sum();
+  // Trailing junk means the whole string was not an expression.
+  if (result === null || pos !== src.length || !Number.isFinite(result)) return null;
+  // Money has two decimals, and that also clears the dust 0.1 + 0.2 leaves.
+  return Math.round(result * 100) / 100;
+}
+
 /** `parseAmount` for the endpoints that still take kopecks. */
 export function parseAmountToKopecks(input: string): number | null {
   const value = parseAmount(input);

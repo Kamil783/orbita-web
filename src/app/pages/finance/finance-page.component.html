@@ -366,9 +366,17 @@
             class="field__input"
             type="text"
             inputmode="decimal"
-            [(ngModel)]="txAmount"
-            placeholder="0,00"
+            [ngModel]="txAmount()"
+            (ngModelChange)="txAmount.set($event)"
+            placeholder="0,00 или 150+320+45"
           />
+          @if (amountPreview(); as preview) {
+            @if (preview.total) {
+              <p class="field__calc">= {{ preview.total }}</p>
+            } @else {
+              <p class="field__calc field__calc--invalid">Не получается посчитать</p>
+            }
+          }
         </div>
         <div class="field">
           <label class="field__label">Дата</label>
@@ -379,29 +387,31 @@
       @if (categories().length > 0) {
         <div class="field">
           <label class="field__label">Категория</label>
+          <app-search-field
+            class="category-select__search"
+            placeholder="Поиск категории..."
+            [(value)]="categorySearch"
+          />
           <div class="category-select">
-            <button
-              class="category-select__item"
-              [class.category-select__item--active]="txCategoryId === ''"
-              type="button"
-              (click)="txCategoryId = ''"
-            >
-              <span class="material-symbols-outlined category-select__icon" style="color: #6b7280">receipt</span>
-              <span>Без категории</span>
-            </button>
-            @for (cat of categories(); track cat.id) {
-              <button
-                class="category-select__item"
-                [class.category-select__item--active]="txCategoryId === cat.id"
-                type="button"
-                (click)="txCategoryId = cat.id"
-              >
-                <span
-                  class="material-symbols-outlined category-select__icon"
-                  [style.color]="cat.color"
-                >{{ cat.icon }}</span>
-                <span>{{ cat.name }}</span>
-              </button>
+            @for (row of categoryRows(); track row.kind === 'group' ? row.label : row.id) {
+              @if (row.kind === 'group') {
+                <p class="category-select__group">{{ row.label }}</p>
+              } @else {
+                <button
+                  class="category-select__item"
+                  [class.category-select__item--active]="txCategoryId() === row.id"
+                  type="button"
+                  (click)="txCategoryId.set(row.id)"
+                >
+                  <span
+                    class="material-symbols-outlined category-select__icon"
+                    [style.color]="row.color"
+                  >{{ row.icon }}</span>
+                  <span>{{ row.name }}</span>
+                </button>
+              }
+            } @empty {
+              <p class="category-select__empty">Категория не найдена</p>
             }
           </div>
         </div>
