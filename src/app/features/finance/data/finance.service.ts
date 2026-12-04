@@ -1,17 +1,14 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { AccountsService } from '../../accounts/data/accounts.service';
 import { environment } from '../../../../environments/environment';
 import {
-  AdjustBalanceDto,
-  BalanceResponse,
   CreateSavingsGoalDto,
   UpdateSavingsGoalDto,
   CreateShoppingListDto,
   CreateShoppingListItemDto,
-  CreateTransactionDto,
   FundSavingsGoalDto,
   WithdrawSavingsGoalDto,
-  PreviousMonthBalanceResponse,
   SavingsGoal,
   ShoppingList,
   ShoppingListItem,
@@ -20,8 +17,6 @@ import {
   ToggleShoppingListItemDto,
   UpdateShoppingListDto,
   UpdateShoppingListItemDto,
-  Transaction,
-  UpdateTransactionDto,
   RecurringPayment,
   CreateRecurringPaymentDto,
   UpdateRecurringPaymentDto,
@@ -33,17 +28,14 @@ import {
 /**
  * API endpoints:
  *
- * GET    /api/Finance/balance                        → BalanceResponse             Load current balance
- * GET    /api/Finance/balance/previous-month         → PreviousMonthBalanceResponse Load balance at end of previous month
- * PATCH  /api/Finance/balance                        → BalanceResponse             Adjust balance. Body: AdjustBalanceDto { amount }
+ * Money itself lives in the account ledger (`features/accounts`): balances come
+ * from `/api/Accounts/total` and operations from `/api/Accounts/transactions`.
+ * `/api/Finance/balance` still exists server-side as the shared budget's own
+ * account, but nothing here reads it — the summary bar totals every counted
+ * account instead, so this service only owns the budgeting layer below.
  *
  * Categories live in `features/categories` — they are shared with account
  * operations and planned purchases, not owned by this service.
- *
- * GET    /api/Finance/transactions                   → Transaction[]               Load all transactions
- * POST   /api/Finance/transactions                   → Transaction                 Create a transaction. Body: CreateTransactionDto
- * PATCH  /api/Finance/transactions/:id               → Transaction                 Update a transaction. Body: UpdateTransactionDto
- * DELETE /api/Finance/transactions/:id               → void                        Delete a transaction
  *
  * GET    /api/Finance/savings-goals                  → SavingsGoal[]               Load all savings goals
  * POST   /api/Finance/savings-goals                  → SavingsGoal                 Create a savings goal. Body: CreateSavingsGoalDto
@@ -68,128 +60,17 @@ import {
 export class FinanceService {
   private readonly apiUrl = environment.apiUrl;
   private readonly http = inject(HttpClient);
+  private readonly accounts = inject(AccountsService);
 
   // ─── State ───
 
-  readonly balance = signal(0);
-  readonly previousMonthBalance = signal<number | null>(null);
-
-  readonly transactions = signal<Transaction[]>([]);
   readonly savingsGoals = signal<SavingsGoal[]>([]);
   readonly limits = signal<SpendingLimits>({ monthlyLimit: 0, weeklyLimit: 0 });
   readonly recurringPayments = signal<RecurringPayment[]>([]);
 
-  // ─── Balance ───
-
-  loadBalance(): void {
-    this.http.get<BalanceResponse>(`${this.apiUrl}/api/Finance/balance`)
-      .subscribe(res => {
-        this.balance.set(res.balance);
-      });
-  }
-
-  loadPreviousMonthBalance(): void {
-    this.http.get<PreviousMonthBalanceResponse>(`${this.apiUrl}/api/Finance/balance/previous-month`)
-      .subscribe(res => {
-        this.previousMonthBalance.set(res.balance);
-      });
-  }
-
-  adjustBalance(amount: number): void {
-    // Optimistic update
-    this.balance.update(b => b + amount);
-
-    this.http.patch<BalanceResponse>(`${this.apiUrl}/api/Finance/balance`, { amount } as AdjustBalanceDto)
-      .subscribe({
-        next: res => {
-          this.balance.set(res.balance);
-        },
-        error: () => {
-          // Rollback
-          this.balance.update(b => b - amount);
-        },
-      });
-  }
-
-  // ─── Transactions ───
-
-  loadTransactions(): void {
-    this.http.get<Transaction[]>(`${this.apiUrl}/api/Finance/transactions`)
-      .subscribe(txs => {
-        this.transactions.set(txs);
-      });
-  }
-
-  createTransaction(dto: CreateTransactionDto, onSuccess?: (tx: Transaction) => void): void {
-    this.http.post<Transaction>(`${this.apiUrl}/api/Finance/transactions`, dto)
-      .subscribe(created => {
-        this.transactions.update(list => [created, ...list]);
-        // Balance is updated server-side; reload to stay in sync
-        this.loadBalance();
-        onSuccess?.(created);
-      });
-  }
-
-  updateTransaction(id: string, dto: UpdateTransactionDto): void {
-    const backup = this.transactions();
-
-    const patchDto: UpdateTransactionDto = {
-      ...dto,
-      ...(Object.prototype.hasOwnProperty.call(dto, 'categoryId')
-        ? { categoryId: dto.categoryId ?? null }
-        : {}),
-    };
-
-    this.transactions.update(list =>
-      list.map(t => {
-        if (t.id !== id) {
-          return t;
-        }
-
-        return {
-          ...t,
-          ...(dto.title !== undefined ? { title: dto.title } : {}),
-          ...(dto.amount !== undefined ? { amount: dto.amount } : {}),
-          ...(dto.fromBalance !== undefined ? { fromBalance: dto.fromBalance } : {}),
-          ...(dto.date !== undefined ? { date: dto.date } : {}),
-          ...(dto.categoryId !== undefined && dto.categoryId !== null
-            ? { categoryId: dto.categoryId }
-            : {}),
-        };
-      }),
-    );
-
-    this.http.patch<Transaction>(
-      `${this.apiUrl}/api/Finance/transactions/${id}`,
-      patchDto,
-    ).subscribe({
-      next: updated => {
-        this.transactions.update(list =>
-          list.map(t => t.id === id ? updated : t),
-        );
-        this.loadBalance();
-      },
-      error: () => {
-        this.transactions.set(backup);
-      },
-    });
-  }
-
-  deleteTransaction(id: string): void {
-    const backup = this.transactions();
-
-    // Optimistic update
-    this.transactions.update(list => list.filter(t => t.id !== id));
-
-    this.http.delete(`${this.apiUrl}/api/Finance/transactions/${id}`)
-      .subscribe({
-        next: () => {
-          this.loadBalance();
-        },
-        error: () => {
-          this.transactions.set(backup);
-        },
-      });
+  private refreshLedger(): void {
+    this.accounts.refresh();
+    this.accounts.revision.update(v => v + 1);
   }
 
   // ─── Savings goals ───
@@ -204,6 +85,7 @@ export class FinanceService {
   createSavingsGoal(dto: CreateSavingsGoalDto): void {
     this.http.post<SavingsGoal>(`${this.apiUrl}/api/Finance/savings-goals`, dto)
       .subscribe(created => {
+        this.refreshLedger();
         this.savingsGoals.update(list => [...list, created]);
       });
   }
@@ -218,7 +100,7 @@ export class FinanceService {
       .subscribe({
         next: updated => {
           this.savingsGoals.update(list => list.map(g => g.id === id ? updated : g));
-          this.loadBalance();
+          this.refreshLedger();
         },
         error: () => {
           this.savingsGoals.update(list =>
@@ -240,7 +122,7 @@ export class FinanceService {
     ).subscribe({
       next: updated => {
         this.savingsGoals.update(list => list.map(g => g.id === id ? updated : g));
-        this.loadBalance();
+        this.refreshLedger();
       },
       error: () => {
         this.savingsGoals.update(list =>
@@ -275,6 +157,7 @@ export class FinanceService {
 
     this.http.delete(`${this.apiUrl}/api/Finance/savings-goals/${id}`)
       .subscribe({
+        next: () => this.refreshLedger(),
         error: () => {
           this.savingsGoals.set(backup);
         },
@@ -333,6 +216,7 @@ export class FinanceService {
 
     this.http.delete(`${this.apiUrl}/api/Finance/shopping-lists/${id}`)
       .subscribe({
+        next: () => this.refreshLedger(),
         error: () => {
           this.shoppingLists.set(backup);
         },
@@ -364,6 +248,7 @@ export class FinanceService {
       dto,
     ).subscribe({
       next: updated => {
+        this.refreshLedger();
         this.shoppingLists.update(lists =>
           lists.map(l => l.id === listId
             ? { ...l, items: l.items.map(i => i.id === itemId ? updated : i) }
@@ -412,6 +297,7 @@ export class FinanceService {
 
     this.http.delete(`${this.apiUrl}/api/Finance/shopping-lists/${listId}/items/${itemId}`)
       .subscribe({
+        next: () => this.refreshLedger(),
         error: () => {
           this.shoppingLists.set(backup);
         },
@@ -442,8 +328,7 @@ export class FinanceService {
             ? { ...l, items: l.items.map(i => i.id === itemId ? updated : i) }
             : l),
         );
-        this.loadTransactions();
-        this.loadBalance();
+        this.refreshLedger();
       },
       error: () => {
         // Rollback

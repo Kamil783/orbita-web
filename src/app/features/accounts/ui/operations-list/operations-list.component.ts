@@ -1,7 +1,9 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { AuthService } from '../../../auth/data/auth.service';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AccountsService } from '../../data/accounts.service';
 import {
+  AccountScope,
   AccountTransaction,
   AccountTransactionKind,
   TransactionQuery,
@@ -16,6 +18,8 @@ import { ConfirmDialogComponent } from '../../../../shared/ui/confirm-dialog/con
 import { SelectComponent, SelectOption } from '../../../../shared/ui/select/select.component';
 import { DatePickerComponent } from '../../../../shared/ui/date-picker/date-picker.component';
 
+import { TransactionDialogComponent } from '../transaction-dialog/transaction-dialog.component';
+
 const PAGE_SIZE = 20;
 
 /**
@@ -28,6 +32,7 @@ const ANY = '';
 const OFF_LEDGER = 'none';
 
 interface OperationRow {
+  transaction: AccountTransaction;
   id: string;
   version: number;
   title: string;
@@ -52,22 +57,37 @@ interface OperationRow {
 @Component({
   selector: 'app-operations-list',
   standalone: true,
-  imports: [FormsModule, ConfirmDialogComponent, SelectComponent, DatePickerComponent],
+  imports: [FormsModule, ConfirmDialogComponent, SelectComponent, DatePickerComponent, TransactionDialogComponent],
   templateUrl: './operations-list.component.html',
   styleUrl: './operations-list.component.scss',
 })
 export class OperationsListComponent {
   private readonly accountsService = inject(AccountsService);
+  private readonly auth = inject(AuthService);
   private readonly categoriesService = inject(CategoriesService);
   private readonly currenciesService = inject(CurrenciesService);
   private readonly notifications = inject(NotificationService);
   private readonly userService = inject(UserService);
 
   readonly isSolo = this.userService.isSolo;
+  readonly initialQuery = input<TransactionQuery>({});
+  readonly editing = signal<AccountTransaction | null>(null);
+  readonly error = signal('');
+  private readonly initializeFilter = effect(() => {
+    const query = this.initialQuery();
+    this.accountFilter.set(query.withoutAccount ? OFF_LEDGER : query.accountId ?? ANY);
+    this.scopeFilter.set(query.scope ?? '');
+    this.categoryFilter.set(query.withoutCategory ? 'none' : query.categoryId ?? '');
+    this.authorFilter.set(query.creatorId ?? '');
+    this.from.set(query.from ?? '');
+    this.to.set(query.to ?? '');
+    this.page.set(1);
+  });
 
   // ─── Filter ───
 
   readonly accountFilter = signal(ANY);
+  readonly scopeFilter = signal<AccountScope | ''>('');
   readonly categoryFilter = signal('');
   readonly authorFilter = signal('');
   readonly from = signal('');
@@ -77,17 +97,29 @@ export class OperationsListComponent {
   readonly pageSize = PAGE_SIZE;
 
   readonly hasActiveFilters = computed(() =>
-    !!this.accountFilter() || !!this.categoryFilter()
+    !!this.accountFilter() || !!this.scopeFilter() || !!this.categoryFilter()
     || !!this.authorFilter() || !!this.from() || !!this.to(),
   );
 
   readonly accountOptions = computed<SelectOption[]>(() => [
-    ...this.accountsService.accounts().map(a => ({ value: a.id, label: a.name })),
+    ...[...this.accountsService.byId().values()].map(a => ({ value: a.id, label: a.name })),
     { value: OFF_LEDGER, label: 'Вне учёта' },
   ]);
 
+  readonly scopeOptions: SelectOption[] = [
+    { value: 'personal', label: 'Личные' },
+    { value: 'shared', label: 'Общие' },
+  ];
+
+  /**
+   * The server rejects `scope` together with `withoutAccount`, and an operation
+   * outside the ledger belongs to no account and therefore to no scope — so the
+   * two filters are offered one at a time rather than returning a 400.
+   */
+  readonly canFilterByScope = computed(() => this.accountFilter() !== OFF_LEDGER);
+
   readonly categoryOptions = computed<SelectOption[]>(() =>
-    this.categoriesService.categories().map(c => ({ value: c.id, label: c.name })),
+    [{ value: 'none', label: 'Без категории' }, ...this.categoriesService.categories().map(c => ({ value: c.id, label: c.name }))],
   );
 
   readonly authorOptions = computed<SelectOption[]>(() =>
@@ -98,9 +130,11 @@ export class OperationsListComponent {
   private readonly query = computed<TransactionQuery>(() => {
     const account = this.accountFilter();
     return {
+      kind: this.initialQuery().kind,
       ...(account === OFF_LEDGER ? { withoutAccount: true } : {}),
       ...(account && account !== OFF_LEDGER ? { accountId: account } : {}),
-      ...(this.categoryFilter() ? { categoryId: this.categoryFilter() } : {}),
+      ...(this.canFilterByScope() && this.scopeFilter() ? { scope: this.scopeFilter() as AccountScope } : {}),
+      ...(this.categoryFilter() === 'none' ? { withoutCategory: true } : this.categoryFilter() ? { categoryId: this.categoryFilter() } : {}),
       ...(this.authorFilter() ? { creatorId: this.authorFilter() } : {}),
       ...(this.from() ? { from: this.from() } : {}),
       ...(this.to() ? { to: this.to() } : {}),
@@ -109,7 +143,15 @@ export class OperationsListComponent {
 
   // Every filter change restarts from the first page: page 3 of the old
   // result set says nothing about the new one.
-  setAccountFilter(value: string): void { this.accountFilter.set(value); this.page.set(1); }
+  setAccountFilter(value: string): void {
+    this.accountFilter.set(value);
+    // "Вне учёта" has no scope, so a scope left over from a previous choice
+    // would otherwise sit in the UI describing nothing.
+    if (value === OFF_LEDGER) this.scopeFilter.set('');
+    this.page.set(1);
+  }
+
+  setScopeFilter(value: AccountScope | ''): void { this.scopeFilter.set(value); this.page.set(1); }
   setCategoryFilter(value: string): void { this.categoryFilter.set(value); this.page.set(1); }
   setAuthorFilter(value: string): void { this.authorFilter.set(value); this.page.set(1); }
   setFrom(value: string): void { this.from.set(value); this.page.set(1); }
@@ -117,6 +159,7 @@ export class OperationsListComponent {
 
   resetFilters(): void {
     this.accountFilter.set(ANY);
+    this.scopeFilter.set('');
     this.categoryFilter.set('');
     this.authorFilter.set('');
     this.from.set('');
@@ -131,18 +174,24 @@ export class OperationsListComponent {
   readonly totalPages = signal(0);
   readonly loading = signal(false);
 
-  private readonly load = effect(() => {
+  private readonly load = effect(onCleanup => {
     const query = this.query();
     const page = this.page();
     this.accountsService.revision();   // reload after any money change
 
     this.loading.set(true);
-    this.accountsService.loadTransactionPage(query, page, this.pageSize, result => {
+    this.error.set('');
+    const request = this.accountsService.loadTransactionPage(query, page, this.pageSize, result => {
+      if (result.totalPages > 0 && page > result.totalPages) {
+        this.page.set(result.totalPages);
+        return;
+      }
       this.items.set(result.items);
       this.totalCount.set(result.totalCount);
       this.totalPages.set(result.totalPages);
       this.loading.set(false);
-    });
+    }, message => { this.error.set(message); this.loading.set(false); });
+    onCleanup(() => request.unsubscribe());
   });
 
   readonly rangeLabel = computed(() => {
@@ -175,7 +224,10 @@ export class OperationsListComponent {
     return this.items().map(t => {
       const account = t.accountId ? accounts.get(t.accountId) : undefined;
       const category = t.categoryId ? categories.get(t.categoryId) : undefined;
+      const myId = this.auth.userId();
+      const canManage = t.accountId === null ? t.creatorId === myId : !!account && !account.isArchived && (account.scope === 'shared' || account.ownerUserId === myId);
       return {
+        transaction: t,
         id: t.id,
         version: t.version,
         title: t.title,
@@ -183,7 +235,7 @@ export class OperationsListComponent {
         icon: operationIcon(t.kind, category?.icon, t.amount),
         iconColor: category?.color ?? 'var(--text-500)',
         kindLabel: kindLabel(t.kind),
-        isEditable: t.kind === 'expense' || t.kind === 'income',
+        isEditable: canManage && (t.kind === 'expense' || t.kind === 'income'),
         isExpense: t.amount < 0,
         rubNote: rubNote(t),
         dateLabel: formatDate(t.occurredOn),
@@ -212,8 +264,12 @@ export class OperationsListComponent {
   confirmDelete(): void {
     const row = this.deleteTarget();
     if (!row) return;
-    this.accountsService.deleteTransaction(row.id, row.version, message =>
-      this.notifications.showToast({ type: 'finance', title: 'Операция не удалена', message }));
+    this.accountsService.deleteTransaction(
+      row.id,
+      row.version,
+      () => this.notifications.showToast({ type: 'finance', title: 'Операция удалена', message: row.title }),
+      message => this.notifications.showToast({ type: 'finance', title: 'Операция не удалена', message }),
+    );
     this.cancelDelete();
   }
 }

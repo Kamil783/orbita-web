@@ -1,0 +1,139 @@
+<app-modal-overlay size="md" (close)="close()">
+  <div class="dialog__icon-circle dialog__icon-circle--accent">
+    <span class="material-symbols-outlined">{{ transaction() ? 'edit' : 'add' }}</span>
+  </div>
+  <h3 class="dialog__title">{{ transaction() ? 'Изменить операцию' : 'Новая операция' }}</h3>
+  <p class="dialog__desc">
+    {{ transaction() ? 'Измените данные операции' : 'Запишите расход или доход' }}
+  </p>
+
+  <form (ngSubmit)="save()">
+    <div class="dialog__fields">
+      <div class="field">
+        <label class="field__label">Тип операции</label>
+        <div class="type-toggle">
+          <button
+            class="type-toggle__btn"
+            [class.type-toggle__btn--active-expense]="direction === 'expense'"
+            type="button"
+            [disabled]="pending()"
+            (click)="direction = 'expense'"
+          >
+            <span class="material-symbols-outlined">remove</span>
+            Расход
+          </button>
+          <button
+            class="type-toggle__btn"
+            [class.type-toggle__btn--active-income]="direction === 'income'"
+            type="button"
+            [disabled]="pending()"
+            (click)="direction = 'income'"
+          >
+            <span class="material-symbols-outlined">add</span>
+            Доход
+          </button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="field__label">Счёт</label>
+        <app-select
+          name="account"
+          [options]="accountOptions()"
+          [(ngModel)]="accountId"
+          placeholder="Выберите счёт"
+          icon="account_balance_wallet"
+        />
+        @if (accountId === 'none') {
+          <p class="field__note">Операция войдёт в статистику, но не изменит остаток счетов.</p>
+        } @else if (transaction()) {
+          <p class="field__note">Счёт можно сменить только на счёт в той же валюте либо убрать совсем.</p>
+        }
+      </div>
+
+      @if (accountId === 'none' && !transaction()) {
+        <div class="field">
+          <label class="field__label">Валюта</label>
+          <app-select
+            name="currency"
+            [options]="currencyOptions()"
+            [(ngModel)]="currencyCode"
+            placeholder="Валюта"
+            icon="currency_exchange"
+          />
+        </div>
+      }
+
+      <div class="field">
+        <label class="field__label" for="txTitle">Описание</label>
+        <input
+          id="txTitle"
+          class="field__input"
+          type="text"
+          name="title"
+          maxlength="500"
+          [(ngModel)]="title"
+          [disabled]="pending()"
+          placeholder="Например: Обед в кафе"
+        />
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label class="field__label" for="txAmount">Сумма ({{ selectedCurrency() }})</label>
+          <input
+            id="txAmount"
+            class="field__input"
+            type="text"
+            name="amount"
+            inputmode="decimal"
+            [(ngModel)]="amount"
+            [disabled]="pending()"
+            placeholder="0,00"
+          />
+        </div>
+        <div class="field">
+          <label class="field__label">Дата</label>
+          <app-date-picker
+            name="date"
+            [(ngModel)]="occurredOn"
+            placeholder="Сегодня"
+            dropdownAlign="right"
+          />
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="field__label">Категория</label>
+        <app-select
+          name="category"
+          [options]="categoryOptions()"
+          [(ngModel)]="categoryId"
+          placeholder="Без категории"
+          icon="category"
+        />
+      </div>
+
+      @if (error()) {
+        <p class="dialog__error" role="alert">
+          <span class="material-symbols-outlined">error</span>
+          {{ error() }}
+        </p>
+      }
+    </div>
+
+    <div class="dialog__actions">
+      <button
+        class="dialog__btn dialog__btn--secondary"
+        type="button"
+        [disabled]="pending()"
+        (click)="close()"
+      >
+        Отмена
+      </button>
+      <button class="dialog__btn dialog__btn--primary" type="submit" [disabled]="pending()">
+        {{ pending() ? 'Сохранение…' : 'Сохранить' }}
+      </button>
+    </div>
+  </form>
+</app-modal-overlay>

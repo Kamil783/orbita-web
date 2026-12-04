@@ -1,3 +1,9 @@
+import { FormsModule } from '@angular/forms';
+import { SelectComponent } from '../../../../shared/ui/select/select.component';
+import { ModalOverlayComponent } from '../../../../shared/ui/modal-overlay/modal-overlay.component';
+import { OperationsListComponent } from '../operations-list/operations-list.component';
+import { Category } from '../../../categories/models/category.models';
+import { UserService } from '../../../user/data/user.service';
 import {
   AfterViewInit,
   Component,
@@ -7,11 +13,12 @@ import {
   computed,
   effect,
   inject,
+  output,
   signal,
 } from '@angular/core';
 import { Chart, registerables } from 'chart.js';
 import { AccountsService } from '../../data/accounts.service';
-import { TransactionAnalytics } from '../../models/account.models';
+import { TransactionAnalytics, TransactionQuery } from '../../models/account.models';
 import { CategoriesService } from '../../../categories/data/categories.service';
 import { ThemeService } from '../../../../shared/data/theme.service';
 import { formatRub } from '../../../money/data/money.util';
@@ -27,6 +34,7 @@ interface Bucket {
 }
 
 interface CategorySlice {
+  id: string | null;
   name: string;
   color: string;
   expenseRub: number;
@@ -42,6 +50,7 @@ interface CategorySlice {
 @Component({
   selector: 'app-accounts-analytics',
   standalone: true,
+  imports: [FormsModule, SelectComponent, ModalOverlayComponent, OperationsListComponent],
   templateUrl: './accounts-analytics.component.html',
   styleUrl: './accounts-analytics.component.scss',
 })
@@ -49,7 +58,50 @@ export class AccountsAnalyticsComponent implements AfterViewInit, OnDestroy {
   private readonly accountsService = inject(AccountsService);
   private readonly categoriesService = inject(CategoriesService);
   private readonly theme = inject(ThemeService);
+  private readonly user = inject(UserService);
+  /** A solo user is the only possible author, so that filter stays hidden. */
+  readonly isSolo = this.user.isSolo;
+  readonly editCategory = output<Category>();
+  readonly offset = signal(0);
+  readonly accountFilter = signal('');
+  readonly authorFilter = signal('');
+  readonly detailQuery = signal<TransactionQuery | null>(null);
+  readonly detailTitle = signal('Расходы за период');
+  readonly error = signal('');
+  readonly loading = signal(false);
+  readonly accountOptions = computed(() => [
+    ...[...this.accountsService.byId().values()].map(a => ({ value: a.id, label: a.name })),
+    { value: 'none', label: 'Без счёта' },
+  ]);
+  readonly authorOptions = computed(() => this.user.members().map(m => ({ value: m.id, label: m.name })));
+  readonly categoryById = this.categoriesService.byId;
+  readonly periodLabel = computed(() => `${shortDate(this.range().from)} — ${shortDate(this.range().to)}`);
+  private readonly query = computed<TransactionQuery>(() => ({
+    ...this.range(),
+    ...(this.accountFilter() === 'none' ? { withoutAccount: true } : this.accountFilter() ? { accountId: this.accountFilter() } : {}),
+    ...(this.authorFilter() ? { creatorId: this.authorFilter() } : {}),
+  }));
+  previousPeriod(): void { this.offset.update(n => n - 1); }
+  nextPeriod(): void { if (this.offset() < 0) this.offset.update(n => n + 1); }
+  setPeriod(period: Period): void { this.period.set(period); this.offset.set(0); }
+  openCategory(id: string | null): void {
+    const name = id ? this.categoryById().get(id)?.name : undefined;
+    this.detailTitle.set(`Расходы: ${name ?? 'без категории'}`);
+    this.detailQuery.set({
+      ...this.query(),
+      kind: 'expense',
+      ...(id ? { categoryId: id } : { withoutCategory: true }),
+    });
+  }
 
+  openFlowDetails(): void {
+    this.detailTitle.set('Расходы за период');
+    this.detailQuery.set({ ...this.query(), kind: 'expense' });
+  }
+
+  @ViewChild('categoryChart') categoryCanvas?: ElementRef<HTMLCanvasElement>;
+  private categoryChart: Chart | null = null;
+  private destroyed = false;
   @ViewChild('flowChart') flowCanvas?: ElementRef<HTMLCanvasElement>;
   private flowChart: Chart | null = null;
   private viewReady = false;
@@ -66,35 +118,49 @@ export class AccountsAnalyticsComponent implements AfterViewInit, OnDestroy {
   /** Inclusive ISO range for the selected period, ending today. */
   private readonly range = computed(() => {
     const today = new Date();
-    const start = new Date(today);
-    if (this.period() === 'week') start.setDate(today.getDate() - 6);
-    else if (this.period() === 'month') start.setMonth(today.getMonth() - 1);
-    else start.setFullYear(today.getFullYear() - 1);
-    return { from: iso(start), to: iso(today) };
+    const offset = this.offset();
+    let start: Date, end: Date;
+    if (this.period() === 'week') {
+      start = mondayOf(today); start.setDate(start.getDate() + offset * 7);
+      end = new Date(start); end.setDate(end.getDate() + 6);
+    } else if (this.period() === 'month') {
+      start = new Date(today.getFullYear(), today.getMonth() + offset, 1);
+      end = new Date(start.getFullYear(), start.getMonth() + 1, 0);
+    } else {
+      start = new Date(today.getFullYear() + offset, 0, 1);
+      end = new Date(start.getFullYear(), 11, 31);
+    }
+    return { from: iso(start), to: iso(end) };
   });
 
-  private readonly load = effect(() => {
-    const { from, to } = this.range();
-    this.accountsService.revision();   // reload after any money change
-
-    this.accountsService.loadAnalytics({ from, to }, result => this.data.set(result));
+  private readonly load = effect(onCleanup => {
+    const query = this.query();
+    this.accountsService.revision();
+    this.loading.set(true); this.error.set(''); this.data.set(null);
+    const request = this.accountsService.loadAnalytics(query, result => {
+      this.data.set(result); this.loading.set(false);
+    }, message => { this.error.set(message); this.loading.set(false); });
+    onCleanup(() => request.unsubscribe());
   });
 
   private readonly draw = effect(() => {
     this.buckets();
+    this.topCategories();
     this.theme.theme();   // chart colours are read from CSS variables
     if (!this.viewReady) return;
     // Let Angular render the canvas for the first non-empty result first.
-    setTimeout(() => this.renderFlowChart());
+    setTimeout(() => this.renderCharts());
   });
 
   ngAfterViewInit(): void {
     this.viewReady = true;
-    this.renderFlowChart();
+    this.renderCharts();
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
     this.flowChart?.destroy();
+    this.categoryChart?.destroy();
   }
 
   // ─── Derived view data ───
@@ -138,6 +204,7 @@ export class AccountsAnalyticsComponent implements AfterViewInit, OnDestroy {
       .map(c => {
         const category = c.categoryId ? categories.get(c.categoryId) : undefined;
         return {
+          id: c.categoryId,
           name: category?.name ?? 'Без категории',
           color: category?.color ?? '#6b7280',
           expenseRub: c.expenseRub,
@@ -145,7 +212,7 @@ export class AccountsAnalyticsComponent implements AfterViewInit, OnDestroy {
         };
       })
       .sort((a, b) => b.expenseRub - a.expenseRub)
-      .slice(0, 6);
+;
   });
 
   formatRub(value: number): string {
@@ -170,7 +237,7 @@ export class AccountsAnalyticsComponent implements AfterViewInit, OnDestroy {
     for (const day of daily) {
       const date = new Date(`${day.date}T00:00:00`);
       const start = byWeek ? mondayOf(date) : new Date(date.getFullYear(), date.getMonth(), 1);
-      const key = start.toISOString().slice(0, 10);
+      const key = iso(start);
       const bucket = groups.get(key)
         ?? { label: byWeek ? weekLabel(start) : monthLabel(start), incomeRub: 0, expenseRub: 0 };
       bucket.incomeRub += day.incomeRub;
@@ -188,7 +255,21 @@ export class AccountsAnalyticsComponent implements AfterViewInit, OnDestroy {
     }
   });
 
-  private renderFlowChart(): void {
+  private renderCharts(): void {
+    if (this.destroyed) return;
+    this.categoryChart?.destroy();
+    this.categoryChart = null;
+    const categories = this.topCategories();
+    if (this.categoryCanvas && categories.length) {
+      this.categoryChart = new Chart(this.categoryCanvas.nativeElement, {
+        type: 'doughnut',
+        data: { labels: categories.map(c => c.name), datasets: [{ data: categories.map(c => c.expenseRub), backgroundColor: categories.map(c => c.color) }] },
+        options: { responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false }, tooltip: { callbacks: { label: item => `${item.label}: ${formatRub(Number(item.raw))}` } } },
+          onClick: (_, elements) => { if (elements.length) this.openCategory(categories[elements[0].index].id); },
+        },
+      });
+    }
     const canvas = this.flowCanvas?.nativeElement;
     const buckets = this.buckets();
     this.flowChart?.destroy();

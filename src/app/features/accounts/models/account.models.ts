@@ -150,9 +150,11 @@ export interface CreateAccountTransactionDto {
  *   - `version`: when sent, a mismatch returns 409 instead of overwriting a
  *     concurrent edit.
  *
- * The account of an operation cannot be changed; delete and re-create instead.
+ * `accountId`: omitted keeps the source; null removes it; an id moves the
+ * operation to an editable account in the same currency.
  */
 export interface UpdateAccountTransactionDto {
+  accountId?: string | null;
   version?: number;
   title?: string;
   amount?: number;
@@ -199,6 +201,7 @@ export interface TransactionQuery {
   categoryId?: string;
   /** Mutually exclusive with `accountId` and `scope`. */
   withoutAccount?: boolean;
+  withoutCategory?: boolean;
   creatorId?: string;
   kind?: AccountTransactionKind;
   scope?: AccountScope;

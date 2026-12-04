@@ -1,40 +1,5 @@
 // ─── Domain models ───
 
-/**
- * Transaction "wallet" — which budget the operation belongs to.
- *
- * - `personal` — личные деньги пользователя (никак не влияют на общий баланс).
- * - `shared`   — общий баланс (пара/семья); списывается с `/api/Finance/balance`.
- * - `team`     — командный бюджет (рабочая команда, общий проект и т.п.).
- *
- * For backwards compatibility creation/update DTOs still send `fromBalance`
- * (`true` ⇔ `shared`, `false` ⇔ `personal`) — the server may map it to
- * `transactionType` on the way in. Responses always include `transactionType`.
- */
-export type TransactionType = 'personal' | 'shared' | 'team';
-
-export interface Transaction {
-  id: string;
-  categoryId: string;
-  /**
-   * Who recorded the operation. Optional because older payloads of
-   * `/api/Finance/transactions` did not include it; the author filter checks
-   * for its presence before offering itself.
-   */
-  creatorId?: string;
-  title: string;
-  date: string;
-  amount: number;             // kopecks, negative = expense, positive = income
-  timestamp: number;          // ms since epoch
-  /** Wallet/source of the transaction (new field — preferred). */
-  transactionType: TransactionType;
-  /**
-   * Legacy boolean kept for backwards compatibility on older responses.
-   * `true` = shared, `false` = personal. Prefer `transactionType` when available.
-   */
-  fromBalance?: boolean;
-}
-
 export interface SavingsGoal {
   id: string;
   name: string;
@@ -45,11 +10,6 @@ export interface SavingsGoal {
 export interface SpendingLimits {
   monthlyLimit: number; // kopecks, 0 = not set
   weeklyLimit: number;  // kopecks, 0 = not set
-}
-
-export interface ChartDataPoint {
-  label: string;
-  value: number;        // rubles
 }
 
 // ─── Recurring (mandatory) payments ───
@@ -176,22 +136,6 @@ export interface UpdatePlannedPurchaseDto {
 
 // ─── Request DTOs ───
 
-export interface CreateTransactionDto {
-  categoryId: string;
-  title: string;
-  amount: number;       // kopecks, signed
-  fromBalance: boolean; // true = deduct from balance, false = external source
-  date?: string;        // ISO date 'YYYY-MM-DD', defaults to today on backend
-}
-
-export interface UpdateTransactionDto {
-  categoryId?: string | null;
-  title?: string;
-  amount?: number;      // kopecks, signed
-  fromBalance?: boolean;
-  date?: string;        // ISO date 'YYYY-MM-DD'
-}
-
 export interface CreateSavingsGoalDto {
   name: string;
   target: number;       // kopecks
@@ -246,16 +190,5 @@ export interface ToggleShoppingListItemDto {
   bought: boolean;
 }
 
-export interface AdjustBalanceDto {
-  amount: number;       // kopecks, signed delta
-}
-
-// ─── Response models ───
-
-export interface BalanceResponse {
-  balance: number;      // kopecks
-}
-
-export interface PreviousMonthBalanceResponse {
-  balance: number;      // kopecks
-}
+// Balances and operations are no longer modelled here: they belong to the
+// account ledger in `features/accounts`.

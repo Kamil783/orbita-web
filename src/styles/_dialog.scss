@@ -62,6 +62,26 @@
   margin: -20px 0 24px;
 }
 
+// Server-side rejection shown inside the fields block, next to what caused it.
+.dialog__error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--control-radius);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+
+  .material-symbols-outlined {
+    flex: 0 0 auto;
+    font-size: 18px;
+  }
+}
+
 .dialog__fields {
   display: flex;
   flex-direction: column;
@@ -123,6 +143,14 @@
   font-weight: 600;
   color: var(--text-600);
   margin-bottom: 6px;
+}
+
+// Explains what the chosen value will do; sits under the control it belongs to.
+.field__note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-500);
 }
 
 .field__input {

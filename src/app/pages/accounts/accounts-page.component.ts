@@ -1,3 +1,4 @@
+import { AuthService } from '../../features/auth/data/auth.service';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AppShellComponent } from '../../shared/ui/app-shell/app-shell.component';
@@ -14,11 +15,11 @@ import { CategoriesService } from '../../features/categories/data/categories.ser
 import { NotificationService } from '../../features/notifications/data/notification.service';
 import { UserService } from '../../features/user/data/user.service';
 import { Account, AccountScope, AccountsTotalItem } from '../../features/accounts/models/account.models';
+import { TransactionDialogComponent } from '../../features/accounts/ui/transaction-dialog/transaction-dialog.component';
 import { OperationsListComponent } from '../../features/accounts/ui/operations-list/operations-list.component';
 import { AccountsAnalyticsComponent } from '../../features/accounts/ui/accounts-analytics/accounts-analytics.component';
 
 /** `''` in the account pickers means "вне учёта" — an operation with no account. */
-const OFF_LEDGER = '';
 
 interface AccountRow {
   id: string;
@@ -53,6 +54,7 @@ interface AccountRow {
     DatePickerComponent,
     FormsModule,
     OperationsListComponent,
+    TransactionDialogComponent,
     AccountsAnalyticsComponent,
   ],
   templateUrl: './accounts-page.component.html',
@@ -60,6 +62,7 @@ interface AccountRow {
 })
 export class AccountsPageComponent implements OnInit {
   private readonly accountsService = inject(AccountsService);
+  private readonly auth = inject(AuthService);
   private readonly currenciesService = inject(CurrenciesService);
   private readonly categoriesService = inject(CategoriesService);
   private readonly notifications = inject(NotificationService);
@@ -98,27 +101,14 @@ export class AccountsPageComponent implements OnInit {
   ]);
 
   /** Accounts available for posting, plus the off-ledger option. */
-  readonly txAccountOptions = computed<SelectOption[]>(() => [
-    ...this.accountsService.postable().map(a => ({ value: a.id, label: `${a.name} · ${a.currencyCode}` })),
-    { value: OFF_LEDGER, label: 'Вне учёта — только записать трату' },
-  ]);
-
   readonly transferAccountOptions = computed<SelectOption[]>(() =>
     this.accountsService.postable().map(a => ({ value: a.id, label: `${a.name} · ${a.currencyCode}` })),
   );
 
   // ─── Derived view rows ───
 
-  /**
-   * Our own user id, which the API never hands over directly. The default
-   * account belongs to the caller, so when it is a personal one its owner is
-   * us. Falls back to `null` for a shared default — then we let the server
-   * answer 403 instead of guessing.
-   */
-  private readonly myUserId = computed(() => {
-    const account = this.defaultAccount();
-    return account?.scope === 'personal' ? account.ownerUserId : null;
-  });
+  /** Authenticated subject; permissions do not depend on the default account. */
+  private readonly myUserId = this.auth.userId;
 
   readonly rows = computed<AccountRow[]>(() => {
     const accounts = this.accounts();
@@ -351,83 +341,12 @@ export class AccountsPageComponent implements OnInit {
   // ─── Operation dialog ───
 
   readonly showTxDialog = signal(false);
-  readonly txAttempted = signal(false);
-  txTitle = '';
-  txAmount = '';
-  txDirection: 'expense' | 'income' = 'expense';
-  txCategoryId = '';
-  txAccountId = '';
-  txDate = '';
-
-  /** Returns " · USD" (etc.) for the amount label so the user sees the currency. */
-  txAmountCurrencyHint(): string {
-    const account = this.accountsService.byId().get(this.txAccountId);
-    return ` · ${account?.currencyCode ?? RUB}`;
-  }
-
-  txErrors(): { title?: string; amount?: string } {
-    const errors: { title?: string; amount?: string } = {};
-    if (!this.txTitle.trim()) errors.title = 'Введите описание';
-    const value = parseAmount(this.txAmount);
-    if (value === null || value <= 0) errors.amount = 'Введите сумму больше нуля';
-    return errors;
-  }
-
+  readonly txPresetAccountId = signal<string | null>(null);
   openTxDialog(presetAccountId?: string): void {
-    this.txTitle = '';
-    this.txAmount = '';
-    this.txDirection = 'expense';
-    this.txCategoryId = '';
-    this.txAccountId = presetAccountId
-      ?? this.defaultAccount()?.id
-      ?? this.accountsService.postable()[0]?.id
-      ?? OFF_LEDGER;
-    this.txDate = '';
-    this.txAttempted.set(false);
+    this.txPresetAccountId.set(presetAccountId ?? null);
     this.showTxDialog.set(true);
   }
-
-  closeTxDialog(): void {
-    this.showTxDialog.set(false);
-    this.txAttempted.set(false);
-  }
-
-  saveTransaction(): void {
-    const errors = this.txErrors();
-    if (Object.keys(errors).length > 0) {
-      this.txAttempted.set(true);
-      return;
-    }
-
-    const title = this.txTitle.trim();
-    // Amount is in the account's own currency (decimal, NOT kopecks).
-    // Crypto needs sub-cent precision, so the parsed value is kept as-is.
-    const value = parseAmount(this.txAmount) ?? 0;
-    const signed = this.txDirection === 'expense' ? -Math.abs(value) : Math.abs(value);
-    const accountId = this.txAccountId || null;
-    const account = accountId ? this.accountsService.byId().get(accountId) : undefined;
-
-    this.accountsService.createTransaction(
-      {
-        accountId,
-        // The server derives it from the account; without one it is required.
-        ...(accountId ? {} : { currencyCode: RUB }),
-        title,
-        amount: signed,
-        categoryId: this.txCategoryId || null,
-        occurredOn: this.txDate || null,
-      },
-      created => {
-        const where = account ? account.name : 'вне учёта';
-        this.toast(
-          created.amount < 0 ? 'Расход добавлен' : 'Доход добавлен',
-          `${created.title} · ${this.formatMoney(Math.abs(created.amount), created.currencyCode)} · ${where}`,
-        );
-      },
-      message => this.toast('Операция не создана', message),
-    );
-    this.closeTxDialog();
-  }
+  closeTxDialog(): void { this.showTxDialog.set(false); }
 
   // ─── Adjustment dialog ───
 

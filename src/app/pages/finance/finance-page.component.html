@@ -37,12 +37,12 @@
 
     <hr class="divider" />
 
-    <app-analytics-panel (editCategory)="openEditCategoryDialog($event)"></app-analytics-panel>
+    <app-accounts-analytics (editCategory)="openEditCategoryDialog($event)" />
 
     <!-- ═══ Transactions + Shopping lists (side by side) ═══ -->
     <hr class="divider" />
     <div class="transactions-and-lists">
-      <app-transactions-list></app-transactions-list>
+      <app-operations-list />
       <app-shopping-lists></app-shopping-lists>
     </div>
 
@@ -61,11 +61,20 @@
       <span class="material-symbols-outlined">account_balance_wallet</span>
     </div>
     <h3 class="dialog__title">Внести на баланс</h3>
-    <p class="dialog__desc">Укажите сумму пополнения (в рублях)</p>
+    <p class="dialog__desc">Корректировка меняет остаток выбранного счёта и сохраняется в истории.</p>
 
     <div class="dialog__fields">
       <div class="field">
-        <label class="field__label" for="balanceAmt">Сумма</label>
+        <label class="field__label">Счёт</label>
+        <app-select
+          [options]="balanceAccountOptions()"
+          [(ngModel)]="balanceAccountId"
+          placeholder="Выберите счёт"
+          icon="account_balance_wallet"
+        />
+      </div>
+      <div class="field">
+        <label class="field__label" for="balanceAmt">Изменение остатка в валюте счёта</label>
         <input
           id="balanceAmt"
           class="field__input"
@@ -81,7 +90,7 @@
       <button class="dialog__btn dialog__btn--secondary" type="button" (click)="showBalanceDialog.set(false)">
         Отмена
       </button>
-      <button class="dialog__btn dialog__btn--primary" type="button" (click)="saveBalance()">
+      <button class="dialog__btn dialog__btn--primary" type="button" [disabled]="balancePending" (click)="saveBalance()">
         Внести
       </button>
     </div>
@@ -274,136 +283,7 @@
 }
 
 <!-- ═══ Dialog: Внести операцию ═══ -->
-@if (showTransactionDialog()) {
-  <app-modal-overlay size="md" (close)="showTransactionDialog.set(false)">
-    <div class="dialog__icon-circle dialog__icon-circle--accent">
-      <span class="material-symbols-outlined">receipt_long</span>
-    </div>
-    <h3 class="dialog__title">Новая операция</h3>
-    <p class="dialog__desc">Добавьте расход или доход</p>
-
-    <div class="dialog__fields">
-      <!-- Type toggle -->
-      <div class="field">
-        <label class="field__label">Тип операции</label>
-        <div class="type-toggle">
-          <button
-            class="type-toggle__btn"
-            [class.type-toggle__btn--active-expense]="txType === 'expense'"
-            type="button"
-            (click)="txType = 'expense'"
-          >
-            <span class="material-symbols-outlined">remove</span>
-            Расход
-          </button>
-          <button
-            class="type-toggle__btn"
-            [class.type-toggle__btn--active-income]="txType === 'income'"
-            type="button"
-            (click)="txType = 'income'"
-          >
-            <span class="material-symbols-outlined">add</span>
-            Доход
-          </button>
-        </div>
-      </div>
-
-      <!-- Source toggle: списывать со счёта или нет -->
-      <div class="field">
-        <label class="field__label">Списать со счёта?</label>
-        <div class="type-toggle">
-          <button
-            class="type-toggle__btn"
-            [class.type-toggle__btn--active-expense]="txFromBalance"
-            type="button"
-            (click)="txFromBalance = true"
-          >
-            <span class="material-symbols-outlined">account_balance_wallet</span>
-            Со счёта
-          </button>
-          <button
-            class="type-toggle__btn"
-            [class.type-toggle__btn--active-income]="!txFromBalance"
-            type="button"
-            (click)="txFromBalance = false"
-          >
-            <span class="material-symbols-outlined">block</span>
-            Без счёта
-          </button>
-        </div>
-      </div>
-
-      <div class="field">
-        <label class="field__label" for="txTitle">Описание</label>
-        <input
-          id="txTitle"
-          class="field__input"
-          type="text"
-          [(ngModel)]="txTitle"
-          placeholder="Например: Обед в кафе"
-        />
-      </div>
-
-      <div class="field-row">
-        <div class="field">
-          <label class="field__label" for="txAmount">Сумма (&#8381;)</label>
-          <input
-            id="txAmount"
-            class="field__input"
-            type="text"
-            inputmode="decimal"
-            [(ngModel)]="txAmount"
-            placeholder="0,00"
-          />
-        </div>
-        <div class="field">
-          <label class="field__label">Дата</label>
-          <app-date-picker [(ngModel)]="txDate" placeholder="Сегодня" dropdownAlign="right" />
-        </div>
-      </div>
-
-      @if (categories().length > 0) {
-        <div class="field">
-          <label class="field__label">Категория</label>
-          <div class="category-select">
-            <button
-              class="category-select__item"
-              [class.category-select__item--active]="txCategoryId === ''"
-              type="button"
-              (click)="txCategoryId = ''"
-            >
-              <span class="material-symbols-outlined category-select__icon" style="color: #6b7280">receipt</span>
-              <span>Без категории</span>
-            </button>
-            @for (cat of categories(); track cat.id) {
-              <button
-                class="category-select__item"
-                [class.category-select__item--active]="txCategoryId === cat.id"
-                type="button"
-                (click)="txCategoryId = cat.id"
-              >
-                <span
-                  class="material-symbols-outlined category-select__icon"
-                  [style.color]="cat.color"
-                >{{ cat.icon }}</span>
-                <span>{{ cat.name }}</span>
-              </button>
-            }
-          </div>
-        </div>
-      }
-    </div>
-
-    <div class="dialog__actions">
-      <button class="dialog__btn dialog__btn--secondary" type="button" (click)="showTransactionDialog.set(false)">
-        Отмена
-      </button>
-      <button class="dialog__btn dialog__btn--primary" type="button" (click)="saveTransaction()">
-        Добавить
-      </button>
-    </div>
-  </app-modal-overlay>
-}
+@if (showTransactionDialog()) { <app-transaction-dialog (closed)="showTransactionDialog.set(false)" /> }
 
 <!-- ═══ Dialog: Установить лимиты ═══ -->
 @if (showLimitDialog()) {
@@ -451,112 +331,4 @@
 }
 
 <!-- ═══ Dialog: Детализация расходов ═══ -->
-@if (showHistoryDialog()) {
-  <app-modal-overlay size="lg" (close)="showHistoryDialog.set(false)">
-    <div class="dialog__icon-circle dialog__icon-circle--blue">
-      <span class="material-symbols-outlined">calendar_month</span>
-    </div>
-    <h3 class="dialog__title">Детализация расходов</h3>
-    <p class="dialog__desc">Подробная статистика по периодам</p>
-
-    <!-- Mode toggle -->
-    <div class="tab-toggle tab-toggle--centered">
-      <button
-        class="tab-toggle__btn"
-        [class.tab-toggle__btn--active]="historyMode() === 'weekly'"
-        type="button"
-        (click)="setHistoryMode('weekly')"
-      >
-        По неделям
-      </button>
-      <button
-        class="tab-toggle__btn"
-        [class.tab-toggle__btn--active]="historyMode() === 'monthly'"
-        type="button"
-        (click)="setHistoryMode('monthly')"
-      >
-        По месяцам
-      </button>
-    </div>
-
-    <div class="history-list">
-      @for (yearGroup of historyData(); track yearGroup.year) {
-        <div class="history-year">
-          <div class="history-year__header">{{ yearGroup.year }}</div>
-          @for (period of yearGroup.periods; track period.key) {
-            <div class="history-period" [class.history-period--over]="period.isOverLimit">
-              <button
-                class="history-period__row"
-                type="button"
-                (click)="togglePeriodDetail(period.key)"
-              >
-                <div class="history-period__info">
-                  <span class="history-period__label">{{ period.label }}</span>
-                  @if (period.dateRange) {
-                    <span class="history-period__range">{{ period.dateRange }}</span>
-                  }
-                </div>
-                <div class="history-period__right">
-                  <span class="history-period__total">{{ formatRub(period.total) }}</span>
-                  @if (period.isOverLimit) {
-                    <span class="history-period__badge history-period__badge--over">Превышен</span>
-                  }
-                  <span
-                    class="material-symbols-outlined history-period__chevron"
-                    [class.history-period__chevron--open]="expandedPeriodKey() === period.key"
-                  >
-                    expand_more
-                  </span>
-                </div>
-              </button>
-
-              @if (expandedPeriodKey() === period.key) {
-                <div class="history-period__details">
-                  @for (cat of period.categories; track cat.name) {
-                    <div class="history-cat" [class.history-cat--over]="cat.isOverLimit">
-                      <div class="history-cat__icon" [style.color]="cat.color">
-                        <span class="material-symbols-outlined">{{ cat.icon }}</span>
-                      </div>
-                      <span class="history-cat__name">{{ cat.name }}</span>
-                      <span class="history-cat__total">{{ formatRub(cat.total) }}</span>
-                      @if (cat.isOverLimit) {
-                        <span class="history-cat__over">!</span>
-                      }
-                    </div>
-                  }
-                  @if (period.limit > 0) {
-                    <div class="history-period__limit-info">
-                      Лимит: {{ formatRub(period.limit) }}
-                      &middot;
-                      {{ period.isOverLimit
-                        ? 'Превышен на ' + formatRub(period.total - period.limit)
-                        : 'Осталось ' + formatRub(period.limit - period.total)
-                      }}
-                    </div>
-                  }
-                </div>
-              }
-            </div>
-          }
-        </div>
-      }
-
-      @if (historyData().length === 0) {
-        <div class="history-empty">
-          <span class="material-symbols-outlined">receipt_long</span>
-          <p>Нет данных о расходах</p>
-        </div>
-      }
-    </div>
-
-    <div class="dialog__actions">
-      <button
-        class="dialog__btn dialog__btn--secondary"
-        type="button"
-        (click)="showHistoryDialog.set(false)"
-      >
-        Закрыть
-      </button>
-    </div>
-  </app-modal-overlay>
-}
+@if (showHistoryDialog()) { <app-ledger-history (closed)="showHistoryDialog.set(false)" /> }

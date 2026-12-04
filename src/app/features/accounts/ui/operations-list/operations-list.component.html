@@ -18,6 +18,19 @@
       ></app-select>
     </label>
 
+    @if (canFilterByScope()) {
+      <label class="ops-filters__field">
+        <span class="ops-filters__label">Чьи деньги</span>
+        <app-select
+          [options]="scopeOptions"
+          [ngModel]="scopeFilter()"
+          (ngModelChange)="setScopeFilter($event)"
+          placeholder="Любые счета"
+          icon="group"
+        ></app-select>
+      </label>
+    }
+
     <label class="ops-filters__field">
       <span class="ops-filters__label">Категория</span>
       <app-select
@@ -70,7 +83,9 @@
     }
   </div>
 
-  @if (rows().length === 0) {
+  @if (error()) { <p role="alert">{{ error() }}</p> }
+  @if (loading()) { <p aria-live="polite">Загрузка…</p> }
+  @if (!loading() && rows().length === 0 && !error()) {
     <p class="ops-block__empty">
       {{ hasActiveFilters() ? 'Под фильтр ничего не попало.' : 'Операций пока нет.' }}
     </p>
@@ -102,6 +117,9 @@
           </span>
 
           @if (t.isEditable) {
+            <button class="iconbtn" type="button" title="Изменить операцию" (click)="editing.set(t.transaction)">
+              <span class="material-symbols-outlined">edit</span>
+            </button>
             <button
               class="iconbtn iconbtn--danger op__delete"
               type="button"
@@ -111,7 +129,7 @@
               <span class="material-symbols-outlined">delete</span>
             </button>
           } @else {
-            <span class="op__locked material-symbols-outlined" title="Служебная операция: правится только отменой">
+            <span class="op__locked material-symbols-outlined" title="Изменение этой операции недоступно">
               lock
             </span>
           }
@@ -144,4 +162,8 @@
     (cancel)="cancelDelete()"
     (confirm)="confirmDelete()"
   ></app-confirm-dialog>
+}
+
+@if (editing(); as transaction) {
+  <app-transaction-dialog [transaction]="transaction" (closed)="editing.set(null)" />
 }

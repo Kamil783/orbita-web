@@ -2,17 +2,16 @@
   <div class="summary-bar__item">
     <div class="summary-bar__top">
       <span class="material-symbols-outlined summary-bar__icon">account_balance_wallet</span>
-      <span class="summary-bar__label">Общий баланс</span>
+      <span class="summary-bar__label">Баланс учитываемых счетов</span>
     </div>
     <p class="summary-bar__value">{{ formatRub(balance()) }}</p>
-    @if (balanceTrend().hasData) {
-      <span
-        class="summary-bar__trend"
-        [class.summary-bar__trend--up]="balanceTrend().percent >= 0"
-        [class.summary-bar__trend--down]="balanceTrend().percent < 0"
-      >
-        <span class="material-symbols-outlined">{{ balanceTrend().percent >= 0 ? 'trending_up' : 'trending_down' }}</span>
-        {{ balanceTrend().formatted }} за месяц
+    <span class="summary-bar__trend">
+      Счетов в итоге: {{ countedIn() }} &middot; по текущим курсам
+    </span>
+    @if (missingBalanceRates(); as missing) {
+      <span class="summary-bar__caveat">
+        <span class="material-symbols-outlined">info</span>
+        Без курса: {{ missing }} — не вошли в итог
       </span>
     }
   </div>
@@ -24,44 +23,44 @@
       <span class="material-symbols-outlined summary-bar__icon summary-bar__icon--accent">payments</span>
       <span class="summary-bar__label">Расходы за месяц</span>
     </div>
-    <p class="summary-bar__value">{{ formatRub(monthlySpend()) }}</p>
-    <div class="summary-bar__split">
-      <span class="summary-bar__split-item">
-        <span class="material-symbols-outlined summary-bar__split-icon summary-bar__split-icon--personal">person</span>
-        Личные: {{ formatRub(monthlySpendPersonal()) }}
+
+    @if (error()) {
+      <span class="summary-bar__caveat summary-bar__caveat--error" role="alert">
+        <span class="material-symbols-outlined">error</span>
+        {{ error() }}
       </span>
-      <span class="summary-bar__split-item">
-        <span class="material-symbols-outlined summary-bar__split-icon summary-bar__split-icon--shared">group</span>
-        Общие: {{ formatRub(monthlySpendShared()) }}
+    } @else {
+      <p class="summary-bar__value">{{ formatRub(monthlySpend()) }}</p>
+      <span class="summary-bar__trend">
+        Все счета и операции без счёта &middot; по курсам операций
       </span>
-      @if (!isSolo()) {
-        <span class="summary-bar__split-item">
-          <span class="material-symbols-outlined summary-bar__split-icon summary-bar__split-icon--team">groups</span>
-          Командные: {{ formatRub(monthlySpendTeam()) }}
+      @if (monthly()?.unvaluedOperationCount; as missing) {
+        <span class="summary-bar__caveat">
+          <span class="material-symbols-outlined">info</span>
+          {{ missing }} операций без курса не вошли в сумму
         </span>
       }
-    </div>
-    @if (monthlyLimitStatus().hasLimit) {
-      <div class="summary-bar__limit">
-        <div class="summary-bar__limit-bar">
-          <div
-            class="summary-bar__limit-fill"
-            [class.summary-bar__limit-fill--over]="monthlyLimitStatus().isOver"
-            [style.width.%]="monthlyLimitStatus().barPercent"
-          ></div>
+      @if (monthlyLimitStatus().hasLimit) {
+        <div class="summary-bar__limit">
+          <div class="summary-bar__limit-bar">
+            <div
+              class="summary-bar__limit-fill"
+              [class.summary-bar__limit-fill--over]="monthlyLimitStatus().isOver"
+              [style.width.%]="monthlyLimitStatus().barPercent"
+            ></div>
+          </div>
+          <span
+            class="summary-bar__trend"
+            [class.summary-bar__trend--up]="!monthlyLimitStatus().isOver"
+            [class.summary-bar__trend--down]="monthlyLimitStatus().isOver"
+          >
+            <span class="material-symbols-outlined">
+              {{ monthlyLimitStatus().isOver ? 'warning' : 'check_circle' }}
+            </span>
+            {{ monthlyLimitStatus().isOver ? 'Превышен на ' : 'Осталось ' }}{{ formatRub(monthlyLimitStatus().diff) }}
+          </span>
         </div>
-        <span
-          class="summary-bar__trend"
-          [class.summary-bar__trend--up]="!monthlyLimitStatus().isOver"
-          [class.summary-bar__trend--down]="monthlyLimitStatus().isOver"
-        >
-          <span class="material-symbols-outlined">{{ monthlyLimitStatus().isOver ? 'warning' : 'check_circle' }}</span>
-          {{ monthlyLimitStatus().isOver
-            ? 'Превышен на ' + formatRub(monthlyLimitStatus().diff)
-            : 'Осталось ' + formatRub(monthlyLimitStatus().diff)
-          }}
-        </span>
-      </div>
+      }
     }
   </div>
 </div>

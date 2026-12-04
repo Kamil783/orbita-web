@@ -52,6 +52,7 @@ export class AccountsService {
 
   // ─── Server state ───
   readonly accounts = signal<Account[]>([]);
+  private readonly directory = signal<Account[]>([]);
   readonly total = signal<AccountsTotal | null>(null);
   /** The caller's default account — the one preselected when posting money. */
   readonly defaultAccount = signal<Account | null>(null);
@@ -70,7 +71,7 @@ export class AccountsService {
 
   readonly byId = computed(() => {
     const map = new Map<string, Account>();
-    for (const a of this.accounts()) map.set(a.id, a);
+    for (const a of [...this.directory(), ...this.accounts()]) map.set(a.id, a);
     return map;
   });
 
@@ -87,8 +88,11 @@ export class AccountsService {
   // ─── Loaders ───
 
   loadAccounts(): void {
-    const url = `${this.apiUrl}/api/Accounts?includeArchived=${this.includeArchived()}`;
-    this.http.get<Account[]>(url).subscribe(list => this.accounts.set(list));
+    const url = `${this.apiUrl}/api/Accounts?includeArchived=true`;
+    this.http.get<Account[]>(url).subscribe(list => {
+      this.directory.set(list);
+      this.accounts.set(this.includeArchived() ? list : list.filter(a => !a.isArchived));
+    });
   }
 
   loadTotal(): void {
@@ -160,7 +164,7 @@ export class AccountsService {
     this.http.delete(`${this.apiUrl}/api/Accounts/${id}`).subscribe({
       next: () => {
         this.loadTotal();
-        // The server cascades the delete to the account's operations.
+        // Only accounts without history can be deleted.
         this.revision.update(v => v + 1);
       },
       error: err => {
@@ -187,15 +191,16 @@ export class AccountsService {
     page: number,
     pageSize: number,
     onResult: (result: PagedResult<AccountTransaction>) => void,
-  ): void {
+    onError?: (message: string) => void,
+  ) {
     const params = { ...toParams(query), page: String(page), pageSize: String(pageSize) };
-    this.http.get<PagedResult<AccountTransaction>>(`${this.apiUrl}/api/Accounts/transactions/page`, { params })
-      .subscribe(onResult);
+    return this.http.get<PagedResult<AccountTransaction>>(`${this.apiUrl}/api/Accounts/transactions/page`, { params })
+      .subscribe({ next: onResult, error: err => onError?.(messageOf(err)) });
   }
 
-  loadAnalytics(query: TransactionQuery, onResult: (result: TransactionAnalytics) => void): void {
-    this.http.get<TransactionAnalytics>(`${this.apiUrl}/api/Accounts/analytics`, { params: toParams(query) })
-      .subscribe(onResult);
+  loadAnalytics(query: TransactionQuery, onResult: (result: TransactionAnalytics) => void, onError?: (message: string) => void) {
+    return this.http.get<TransactionAnalytics>(`${this.apiUrl}/api/Accounts/analytics`, { params: toParams(query) })
+      .subscribe({ next: onResult, error: err => onError?.(messageOf(err)) });
   }
 
   createTransaction(
@@ -222,6 +227,7 @@ export class AccountsService {
   updateTransaction(
     id: string,
     dto: UpdateAccountTransactionDto,
+    onSuccess?: () => void,
     onError?: (message: string) => void,
   ): void {
     this.http.patch<AccountTransaction>(`${this.apiUrl}/api/Accounts/transactions/${id}`, dto)
@@ -230,17 +236,24 @@ export class AccountsService {
           // Amount may have changed → balance shifted; refresh.
           this.refresh();
           this.revision.update(v => v + 1);
+          onSuccess?.();
         },
         error: err => onError?.(messageOf(err)),
       });
   }
 
-  deleteTransaction(id: string, version: number, onError?: (message: string) => void): void {
+  deleteTransaction(
+    id: string,
+    version: number,
+    onSuccess?: () => void,
+    onError?: (message: string) => void,
+  ): void {
     this.http.delete(`${this.apiUrl}/api/Accounts/transactions/${id}?version=${version}`)
       .subscribe({
         next: () => {
           this.refresh();
           this.revision.update(v => v + 1);
+          onSuccess?.();
         },
         error: err => onError?.(messageOf(err)),
       });

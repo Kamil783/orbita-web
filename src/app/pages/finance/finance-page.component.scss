@@ -269,10 +269,6 @@ $finance-accent-border: finance.$accent-border;
     flex-direction: column;
   }
 
-  .transactions-section {
-    max-width: 100%;
-  }
-
   .icon-grid {
     grid-template-columns: repeat(6, 1fr);
   }

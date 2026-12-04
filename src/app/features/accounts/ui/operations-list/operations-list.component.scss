@@ -257,3 +257,4 @@
   .ops-filters__field { flex-basis: 100%; }
   .op__delete { opacity: 1; }
 }
+:host { display: block; min-width: 0; flex: 1; }
