@@ -8,6 +8,20 @@
     <span class="summary-bar__trend">
       Счетов в итоге: {{ countedIn() }} &middot; по текущим курсам
     </span>
+    @if (balanceTrend(); as trend) {
+      @if (trend.canCompare && trend.changeRub !== null) {
+        <span class="summary-bar__trend" [class.summary-bar__trend--up]="trend.changeRub >= 0"
+          [class.summary-bar__trend--down]="trend.changeRub < 0"
+          title="Изменение включает движение денег и курсов валют.">
+          {{ formatTrendRub(trend.changeRub) }}
+          @if (trend.changePercent !== null) { ({{ formatPercent(trend.changePercent) }}) }
+        </span>
+        @if (trend.referenceCapturedAt) {
+          <span class="summary-bar__caveat">Со снимка {{ captureLabel(trend.referenceCapturedAt) }}</span>
+        }
+      } @else { <span class="summary-bar__caveat">{{ trendUnavailable() }}</span> }
+    }
+    <button class="balance-history-link" type="button" (click)="openBalanceHistory()">История баланса</button>
     @if (missingBalanceRates(); as missing) {
       <span class="summary-bar__caveat">
         <span class="material-symbols-outlined">info</span>
@@ -70,3 +84,36 @@
     }
   </div>
 </div>
+
+@if (showBalanceHistory()) {
+  <app-modal-overlay size="lg" (close)="closeBalanceHistory()">
+    <h3 class="dialog__title">История общего баланса</h3>
+    <p class="dialog__desc">Снимки фиксируют реальные остатки и курсы на указанное время. Пропущенные месяцы не восстанавливаются.</p>
+    @if (historyLoading()) { <p>Загрузка…</p> }
+    @if (historyError()) { <p role="alert">{{ historyError() }}</p> }
+    @for (snapshot of balanceHistory(); track snapshot.id) {
+      <section class="balance-history-entry">
+        <button type="button" class="balance-history-entry__head" (click)="toggleSnapshot(snapshot.id)">
+          <span>{{ captureLabel(snapshot.capturedAt) }}</span>
+          <strong>{{ formatSnapshotRub(snapshot.totalRub) }}</strong>
+        </button>
+        @if (!snapshot.isComplete) {
+          <p class="summary-bar__caveat">Счетов без курса: {{ snapshot.unvaluedAccountCount }} — итог неполный.</p>
+        }
+        @if (expandedSnapshot() === snapshot.id) {
+          @for (item of snapshot.items; track item.accountId) {
+            <div class="balance-history-account">
+              <span>{{ item.name }}</span>
+              <span>{{ item.balance }} {{ item.currencyCode }}</span>
+              <span>{{ item.balanceRub === null ? 'Нет курса' : formatSnapshotRub(item.balanceRub) }}</span>
+              @if (!item.includeInTotal || item.isArchived) { <small>Не учитывался в итоге</small> }
+            </div>
+          }
+        }
+      </section>
+    } @empty {
+      @if (!historyLoading() && !historyError()) { <p>Снимков пока нет. Первый появится после фоновой проверки.</p> }
+    }
+    <div class="dialog__actions"><button class="dialog__btn dialog__btn--secondary" type="button" (click)="closeBalanceHistory()">Закрыть</button></div>
+  </app-modal-overlay>
+}

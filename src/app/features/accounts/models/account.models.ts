@@ -47,6 +47,7 @@ export interface AccountsTotalItem {
 }
 
 export interface AccountsTotal {
+  trend?: BalanceTrend;
   /** Sum of `convertedRub` over non-archived items with `includeInTotal`. */
   totalRub: number;
   items: AccountsTotalItem[];
@@ -256,4 +257,43 @@ export interface TransactionAnalytics {
   isComplete: boolean;
   categories: CategoryCashFlow[];
   daily: DailyCashFlow[];
+}
+
+
+export interface BalanceTrend {
+  periodStart: string;
+  referenceCapturedAt: string | null;
+  referenceTotalRub: number | null;
+  changeRub: number | null;
+  changePercent: number | null;
+  canCompare: boolean;
+  compositionChanged: boolean;
+  unvaluedAccountCount: number;
+  referenceUnvaluedAccountCount: number;
+  unavailableReason: 'noSnapshot' | 'missingRates' | 'accountSetChanged' | null;
+}
+
+/** Actual observations, labelled with their capture time; gaps are not reconstructed. */
+export interface BalanceSnapshot {
+  id: string;
+  periodStart: string;
+  capturedAt: string;
+  totalRub: number;
+  unvaluedAccountCount: number;
+  isComplete: boolean;
+  isDelayed: boolean;
+  items: BalanceSnapshotItem[];
+}
+
+export interface BalanceSnapshotItem {
+  accountId: string;
+  name: string;
+  currencyCode: string;
+  balance: number;
+  rateToRub: number | null;
+  nominal: number;
+  rateAt: string | null;
+  balanceRub: number | null;
+  includeInTotal: boolean;
+  isArchived: boolean;
 }

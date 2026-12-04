@@ -37,18 +37,18 @@ export class ShoppingListsComponent {
   /** A solo user is the only possible author, so that filter stays hidden. */
   readonly isSolo = this.userService.isSolo;
   readonly sourceFilter = signal('');
-  readonly authorFilter = signal('');
+  readonly authorFilter = signal('mine');
   /** Filters live inside the card, behind this toggle, so the card's top edge
    * stays level with the operations card standing next to it. */
   readonly showFilters = signal(false);
-  readonly hasActiveFilters = computed(() => !!this.sourceFilter() || !!this.authorFilter());
+  readonly hasActiveFilters = computed(() => !!this.sourceFilter() || this.authorFilter() !== 'mine');
 
   resetFilters(): void {
     this.sourceFilter.set('');
-    this.authorFilter.set('');
+    this.authorFilter.set('mine');
   }
 
-  readonly authorOptions = computed<SelectOption[]>(() => this.userService.members().map(m => ({ value: m.id, label: m.name })));
+  readonly authorOptions = computed<SelectOption[]>(() => [{ value: 'mine', label: 'Мои списки' }, ...this.userService.members().filter(m => m.id !== this.auth.userId()).map(m => ({ value: m.id, label: m.name }))]);
   readonly sourceOptions = computed<SelectOption[]>(() => [
     ...[...this.accounts.byId().values()].filter(a => a.currencyCode === 'RUB')
       .map(a => ({ value: a.id, label: a.name })),
@@ -68,7 +68,9 @@ export class ShoppingListsComponent {
 
   readonly filteredLists = computed(() => {
     const source = this.sourceFilter();
-    const author = this.authorFilter();
+    const mine = this.authorFilter() === 'mine';
+    const author = mine ? this.auth.userId() : this.authorFilter();
+    if (mine && !author) return [];
     const all = this.lists().filter(list => (!source || (source === 'none' ? list.accountId === null : list.accountId === source))
       && (!author || list.creatorId === author));
 

@@ -1,4 +1,7 @@
-import { Component, computed, inject } from '@angular/core';
+import { Subscription } from 'rxjs';
+import { ModalOverlayComponent } from '../../../../shared/ui/modal-overlay/modal-overlay.component';
+import { BalanceSnapshot } from '../../../accounts/models/account.models';
+import { Component, computed, inject, signal, OnDestroy } from '@angular/core';
 import { AccountsService } from '../../../accounts/data/accounts.service';
 import { AuthService } from '../../../auth/data/auth.service';
 import { FinanceService } from '../../data/finance.service';
@@ -16,10 +19,11 @@ import { formatKopecks, rubToKopecks } from '../../../money/data/money.util';
 @Component({
   selector: 'app-summary-bar',
   standalone: true,
+  imports: [ModalOverlayComponent],
   templateUrl: './summary-bar.component.html',
   styleUrl: './summary-bar.component.scss',
 })
-export class SummaryBarComponent {
+export class SummaryBarComponent implements OnDestroy {
   private readonly accounts = inject(AccountsService);
   private readonly auth = inject(AuthService);
   private readonly financeService = inject(FinanceService);
@@ -40,6 +44,41 @@ export class SummaryBarComponent {
 
   formatRub(kopecks: number): string {
     return formatKopecks(kopecks);
+  }
+
+  readonly balanceTrend = computed(() => this.accounts.total()?.trend ?? null);
+  readonly trendUnavailable = computed(() => {
+    switch (this.balanceTrend()?.unavailableReason) {
+      case 'missingRates': return 'Недостаточно курсов для сравнения баланса.';
+      case 'accountSetChanged': return 'Изменился набор учитываемых счетов — сравнение недоступно.';
+      default: return 'Пока нет снимка для сравнения.';
+    }
+  });
+  readonly showBalanceHistory = signal(false);
+  readonly balanceHistory = signal<BalanceSnapshot[]>([]);
+  readonly historyLoading = signal(false);
+  readonly historyError = signal('');
+  readonly expandedSnapshot = signal<string | null>(null);
+  private historyRequest?: Subscription;
+
+  openBalanceHistory(): void {
+    this.historyRequest?.unsubscribe();
+    this.showBalanceHistory.set(true); this.historyLoading.set(true); this.historyError.set('');
+    this.balanceHistory.set([]); this.expandedSnapshot.set(null);
+    this.historyRequest = this.accounts.loadBalanceHistory(items => {
+      this.balanceHistory.set(items); this.historyLoading.set(false);
+    }, message => { this.historyError.set(message); this.historyLoading.set(false); });
+  }
+  closeBalanceHistory(): void { this.historyRequest?.unsubscribe(); this.showBalanceHistory.set(false); }
+  ngOnDestroy(): void { this.historyRequest?.unsubscribe(); }
+  toggleSnapshot(id: string): void { this.expandedSnapshot.update(current => current === id ? null : id); }
+  captureLabel(value: string): string {
+    return new Date(value).toLocaleString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+  formatTrendRub(value: number): string { return formatKopecks(rubToKopecks(value), 'always'); }
+  formatSnapshotRub(value: number): string { return formatKopecks(rubToKopecks(value)); }
+  formatPercent(value: number): string {
+    return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1, signDisplay: 'always' }).format(value) + '%';
   }
 
   // ─── Monthly spend ───

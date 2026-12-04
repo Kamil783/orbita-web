@@ -3,6 +3,7 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { environment } from '../../../../environments/environment';
 import {
   Account,
+  BalanceSnapshot,
   AccountsTotal,
   AccountTransaction,
   AccountTransfer,
@@ -120,6 +121,11 @@ export class AccountsService {
   loadTotal(): void {
     this.http.get<AccountsTotal>(`${this.apiUrl}/api/Accounts/total`)
       .subscribe(total => this.total.set(total));
+  }
+
+  loadBalanceHistory(onResult: (items: BalanceSnapshot[]) => void, onError: (message: string) => void) {
+    return this.http.get<BalanceSnapshot[]>(`${this.apiUrl}/api/Accounts/balance-history`, { params: { take: '24' } })
+      .subscribe({ next: onResult, error: err => onError(messageOf(err)) });
   }
 
   loadDefaultAccount(): void {
