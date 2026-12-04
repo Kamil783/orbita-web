@@ -62,6 +62,26 @@
   margin: -20px 0 24px;
 }
 
+// Server-side rejection shown inside the fields block, next to what caused it.
+.dialog__error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--control-radius);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+
+  .material-symbols-outlined {
+    flex: 0 0 auto;
+    font-size: 18px;
+  }
+}
+
 .dialog__fields {
   display: flex;
   flex-direction: column;
@@ -125,15 +145,23 @@
   margin-bottom: 6px;
 }
 
+// Explains what the chosen value will do; sits under the control it belongs to.
+.field__note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-500);
+}
+
 .field__input {
   width: 100%;
-  height: 48px;
-  padding: 0 16px;
-  border-radius: 10px;
-  border: 1px solid var(--border-color);
-  background: var(--surface-input);
+  height: var(--control-height);
+  padding: 0 var(--control-padding-x);
+  border-radius: var(--control-radius);
+  border: 1px solid var(--control-border);
+  background: var(--control-bg);
   color: var(--text-900);
-  font-size: 15px;
+  font-size: var(--control-font-size);
   outline: none;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
   box-sizing: border-box;
@@ -143,14 +171,6 @@
     border-color: var(--color-primary);
     box-shadow: 0 0 0 4px rgba(37, 140, 244, 0.15);
   }
-}
-
-// Date-picker inside dialogs uses --surface-panel by default, which matches
-// the dialog body — visually blends in. Align with other inputs.
-// Bump specificity above component-scoped `.dp__input { background: var(--surface-panel); }`
-// (component styles ship later in the cascade than global, so equal specificity loses).
-.dialog app-date-picker .dp__input {
-  background: var(--surface-input);
 }
 
 // ─── Icon grid ───

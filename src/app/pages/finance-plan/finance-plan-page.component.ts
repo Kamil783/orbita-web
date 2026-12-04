@@ -18,6 +18,8 @@ import { AvatarPipe } from '../../shared/ui/avatar-pipe/avatar.pipe';
 import { FinanceService } from '../../features/finance/data/finance.service';
 import { NotificationService } from '../../features/notifications/data/notification.service';
 import { UserService, User } from '../../features/user/data/user.service';
+import { formatKopecks, parsePositiveKopecks } from '../../features/money/data/money.util';
+import { CategoriesService } from '../../features/categories/data/categories.service';
 import {
   PlannedPurchase,
   PlannedPurchaseAssigneeKind,
@@ -83,6 +85,7 @@ const DOW_SHORT = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 })
 export class FinancePlanPageComponent implements OnInit {
   private readonly financeService = inject(FinanceService);
+  private readonly categoriesService = inject(CategoriesService);
   private readonly notifications = inject(NotificationService);
   private readonly userService = inject(UserService);
   private readonly router = inject(Router);
@@ -91,7 +94,7 @@ export class FinancePlanPageComponent implements OnInit {
 
   // ─── Source data ───
   readonly purchases = this.financeService.plannedPurchases;
-  readonly categories = this.financeService.categories;
+  readonly categories = this.categoriesService.categories;
   readonly members = this.userService.members;
 
   // ─── View state ───
@@ -472,9 +475,7 @@ export class FinancePlanPageComponent implements OnInit {
 
   ngOnInit(): void {
     this.financeService.loadPlannedPurchases();
-    if (!this.financeService.categories().length) {
-      this.financeService.loadCategories();
-    }
+    this.categoriesService.loadOnce();
     if (!this.userService.members().length) {
       this.userService.loadMembers();
     }
@@ -686,10 +687,8 @@ export class FinancePlanPageComponent implements OnInit {
     const title = this.formTitle.trim();
     if (!title) return;
     if (!this.formDate) return;
-    const val = parseFloat(this.formAmount.replace(',', '.'));
-    if (!Number.isFinite(val) || val <= 0) return;
-
-    const amount = Math.round(val * 100);
+    const amount = parsePositiveKopecks(this.formAmount);
+    if (amount === null) return;
     const categoryId = this.formCategoryId || null;
     const note = this.formNote.trim();
     const editingId = this.editingId();
@@ -713,13 +712,8 @@ export class FinancePlanPageComponent implements OnInit {
     const direction = this.formDirection;
     const isIncome = direction === 'income';
 
-    // Parse actualAmount: empty → null (not realised), otherwise kopecks.
-    let actualAmount: number | null = null;
-    const actualRaw = this.formActualAmount.replace(',', '.').trim();
-    if (actualRaw !== '') {
-      const av = parseFloat(actualRaw);
-      if (Number.isFinite(av) && av > 0) actualAmount = Math.round(av * 100);
-    }
+    // actualAmount: empty or non-positive → null (not realised yet).
+    const actualAmount = parsePositiveKopecks(this.formActualAmount);
 
     if (editingId) {
       this.financeService.updatePlannedPurchase(editingId, {
@@ -802,13 +796,8 @@ export class FinancePlanPageComponent implements OnInit {
     const row = this.markBoughtRow();
     if (!row) return;
 
-    // Parse the actual amount; fall back to plan if empty/invalid.
-    const raw = this.markBoughtAmountInput.replace(',', '.').trim();
-    let actual = row.amount;
-    if (raw !== '') {
-      const v = parseFloat(raw);
-      if (Number.isFinite(v) && v > 0) actual = Math.round(v * 100);
-    }
+    // Actual amount; falls back to the planned one when empty or invalid.
+    const actual = parsePositiveKopecks(this.markBoughtAmountInput) ?? row.amount;
 
     this.financeService.updatePlannedPurchase(row.id, {
       ...this.preservedPatch(row),
@@ -885,10 +874,7 @@ export class FinancePlanPageComponent implements OnInit {
   // ─── Helpers ───
 
   formatRub(kopecks: number): string {
-    const abs = Math.abs(kopecks);
-    const rub = Math.floor(abs / 100);
-    const kop = abs % 100;
-    return rub.toLocaleString('ru-RU') + ',' + kop.toString().padStart(2, '0') + ' ₽';
+    return formatKopecks(kopecks, 'never');
   }
 
   formatDayHeading(group: DayGroup): string {

@@ -1,0 +1,271 @@
+.ops-block {
+  margin-top: 28px;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 20px;
+}
+
+.ops-block__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.ops-block__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-900);
+}
+
+.ops-block__count {
+  font-size: 13px;
+  color: var(--text-500);
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-block__empty {
+  margin: 0;
+  padding: 28px 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-500);
+}
+
+// ─── Filters ───
+
+.ops-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 14px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: var(--surface-muted);
+}
+
+.ops-filters__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 170px;
+  min-width: 0;
+}
+
+.ops-filters__label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-500);
+}
+
+.ops-filters__reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--control-height);
+  padding: 0 14px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  background: var(--control-bg);
+  color: var(--text-700);
+  font-size: var(--control-font-size);
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+
+  .material-symbols-outlined { font-size: 16px; }
+  &:hover { border-color: var(--color-danger); color: var(--color-danger); }
+}
+
+// ─── List ───
+
+.ops-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  transition: opacity 0.15s ease;
+
+  &--loading { opacity: 0.55; }
+}
+
+.op {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 8px;
+  border-radius: 10px;
+  border-bottom: 1px solid var(--border-light);
+
+  &:last-child { border-bottom: 0; }
+  &:hover {
+    background: var(--surface-hover);
+
+    .op__delete { opacity: 1; }
+  }
+
+  &--service {
+    .op__amount { color: var(--text-500); }
+  }
+}
+
+.op__icon {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  // Derived from the icon colour so it follows the theme, unlike the
+  // category's own light-theme background hex.
+  background: color-mix(in srgb, currentColor 14%, transparent);
+
+  .material-symbols-outlined { font-size: 20px; }
+}
+
+.op__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.op__title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-900);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.op__kind {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--surface-muted);
+  color: var(--text-500);
+}
+
+.op__meta {
+  font-size: 12px;
+  color: var(--text-500);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.op__amount {
+  flex: 0 0 auto;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-success);
+
+  &--expense { color: var(--text-900); }
+}
+
+.iconbtn {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-500);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+
+  .material-symbols-outlined { font-size: 18px; }
+
+  &--danger:hover {
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
+  }
+}
+
+.op__delete {
+  flex: 0 0 auto;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+
+  &:focus-visible { opacity: 1; }
+}
+
+// Two buttons wide whatever the row holds, so a locked row's amount lines up
+// with an editable one's and its lock sits where the edit button would.
+.op__actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 12px;
+  min-width: 76px;
+}
+
+.op__locked {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  color: var(--text-400);
+
+  .material-symbols-outlined { font-size: 18px; }
+}
+
+// ─── Pager ───
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-light);
+}
+
+.pager__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--control-height-sm);
+  padding: 0 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--control-radius);
+  background: var(--surface-panel);
+  color: var(--text-700);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+
+  .material-symbols-outlined { font-size: 18px; }
+
+  &:hover:not(:disabled) { border-color: var(--color-primary); color: var(--color-primary); }
+  &:disabled { opacity: 0.45; cursor: default; }
+}
+
+.pager__label {
+  font-size: 13px;
+  color: var(--text-500);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 768px) {
+  .ops-block { padding: 16px; }
+  .ops-filters__field { flex-basis: 100%; }
+  .op__delete { opacity: 1; }
+}
+:host { display: block; min-width: 0; flex: 1; }

@@ -123,16 +123,25 @@ export class DatePickerComponent implements ControlValueAccessor {
     return days;
   });
 
+  private readonly onEscape = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape' || !this.isOpen()) return;
+    event.stopPropagation();
+    this.closeDropdown();
+  };
+
   @HostListener('document:click', ['$event'])
   onDocumentClick(event: MouseEvent): void {
     // Close dropdown when clicking outside this specific date picker instance
     if (!this.elementRef.nativeElement.contains(event.target as Node)) {
-      if (this.isOpen()) {
-        this.isOpen.set(false);
-        if (DatePickerComponent.openInstance === this) {
-          DatePickerComponent.openInstance = null;
-        }
-      }
+      this.closeDropdown();
+    }
+  }
+
+  private closeDropdown(): void {
+    if (!this.isOpen()) return;
+    this.isOpen.set(false);
+    if (DatePickerComponent.openInstance === this) {
+      DatePickerComponent.openInstance = null;
     }
   }
 
@@ -153,9 +162,16 @@ export class DatePickerComponent implements ControlValueAccessor {
     };
     window.addEventListener('scroll', reposition, true);
     window.addEventListener('resize', reposition);
+
+    // Escape closes the calendar. Capture phase: a dialog underneath closes on
+    // Escape too, and the open calendar is what sits on top, so it takes the
+    // key and stops there.
+    document.addEventListener('keydown', this.onEscape, true);
+
     this.destroyRef.onDestroy(() => {
       window.removeEventListener('scroll', reposition, true);
       window.removeEventListener('resize', reposition);
+      document.removeEventListener('keydown', this.onEscape, true);
     });
   }
 

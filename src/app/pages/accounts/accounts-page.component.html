@@ -6,7 +6,7 @@
     <section class="hero">
       <div class="hero__main">
         <span class="hero__label">Общий баланс</span>
-        <h1 class="hero__value">{{ formatRub(effectiveTotalRub()) }}</h1>
+        <h1 class="hero__value">{{ formatRub(totalRub()) }}</h1>
         <span class="hero__sub">
           {{ summary().includedCount }} из {{ summary().totalAccounts }} счетов учитываются
         </span>
@@ -15,7 +15,7 @@
       <div class="hero__split">
         @if (summary().excludedCount > 0) {
           <div class="hero__split-cell">
-            <span class="hero__split-label">Отключено</span>
+            <span class="hero__split-label">Не учитываются</span>
             <span class="hero__split-value">{{ formatRub(summary().excludedSum) }}</span>
             <span class="hero__split-hint">{{ summary().excludedCount }} шт.</span>
           </div>
@@ -29,10 +29,18 @@
         }
       </div>
 
-      <button class="hero__cta" type="button" (click)="openCreate()">
-        <span class="material-symbols-outlined">add</span>
-        <span>Новый счёт</span>
-      </button>
+      <div class="hero__actions">
+        <button class="hero__cta" type="button" (click)="openCreate()">
+          <span class="material-symbols-outlined">add</span>
+          <span>Новый счёт</span>
+        </button>
+        @if (transferAccountOptions().length > 1) {
+          <button class="hero__cta hero__cta--ghost" type="button" (click)="openTransfer()">
+            <span class="material-symbols-outlined">swap_horiz</span>
+            <span>Перевод</span>
+          </button>
+        }
+      </div>
     </section>
 
     @if (rows().length === 0) {
@@ -50,12 +58,21 @@
         @for (r of rows(); track r.id) {
           <article
             class="account"
-            [class.account--excluded]="!r.included"
+            [class.account--excluded]="!r.includeInTotal"
             [class.account--no-rate]="!r.hasRate"
+            [class.account--archived]="r.isArchived"
           >
             <header class="account__head">
               <div class="account__head-text">
-                <h3 class="account__name">{{ r.name }}</h3>
+                <h3 class="account__name">
+                  {{ r.name }}
+                  @if (r.isDefault) {
+                    <span class="account__badge" title="Счёт по умолчанию для новых операций">основной</span>
+                  }
+                  @if (r.isArchived) {
+                    <span class="account__badge account__badge--muted">в архиве</span>
+                  }
+                </h3>
                 <div class="account__chips">
                   <span class="chip" [class.chip--crypto]="r.kind === 'crypto'">
                     <span class="material-symbols-outlined">
@@ -64,16 +81,42 @@
                     {{ r.currencyCode }}
                   </span>
                   <span class="chip chip--muted">{{ r.currencyName }}</span>
+                  @if (!isSolo()) {
+                    <span class="chip chip--muted">
+                      <span class="material-symbols-outlined">{{ r.scope === 'shared' ? 'group' : 'person' }}</span>
+                      {{ scopeLabel(r.scope) }}
+                    </span>
+                  }
                 </div>
               </div>
 
               <div class="account__actions">
-                <button class="iconbtn" type="button" title="Редактировать" (click)="openEdit(r)">
-                  <span class="material-symbols-outlined">edit</span>
-                </button>
-                <button class="iconbtn iconbtn--danger" type="button" title="Удалить" (click)="openDelete(r)">
-                  <span class="material-symbols-outlined">delete</span>
-                </button>
+                @if (r.isArchived) {
+                  <button class="iconbtn" type="button" title="Вернуть из архива" (click)="restore(r)">
+                    <span class="material-symbols-outlined">unarchive</span>
+                  </button>
+                } @else if (r.canManage) {
+                  <button class="iconbtn" type="button" title="Внести операцию" (click)="openTxDialog(r.id)">
+                    <span class="material-symbols-outlined">add_card</span>
+                  </button>
+                  <button class="iconbtn" type="button" title="Поправить остаток" (click)="openAdjust(r)">
+                    <span class="material-symbols-outlined">tune</span>
+                  </button>
+                  @if (!r.isDefault) {
+                    <button class="iconbtn" type="button" title="Сделать основным" (click)="makeDefault(r)">
+                      <span class="material-symbols-outlined">push_pin</span>
+                    </button>
+                  }
+                  <button class="iconbtn" type="button" title="Переименовать" (click)="openEdit(r)">
+                    <span class="material-symbols-outlined">edit</span>
+                  </button>
+                  <button class="iconbtn" type="button" title="В архив" (click)="openArchive(r)">
+                    <span class="material-symbols-outlined">archive</span>
+                  </button>
+                  <button class="iconbtn iconbtn--danger" type="button" title="Удалить" (click)="openDelete(r)">
+                    <span class="material-symbols-outlined">delete</span>
+                  </button>
+                }
               </div>
             </header>
 
@@ -100,22 +143,38 @@
               </div>
             </div>
 
-            <footer class="account__foot">
-              <label class="account__toggle">
-                <input
-                  type="checkbox"
-                  [checked]="r.included"
-                  [disabled]="!r.hasRate"
-                  (change)="toggleIncluded(r)"
-                />
-                <span>Учитывать в общем балансе</span>
-              </label>
-            </footer>
+            @if (!r.isArchived) {
+              <footer class="account__foot">
+                <label class="account__toggle">
+                  <input
+                    type="checkbox"
+                    [checked]="r.includeInTotal"
+                    [disabled]="!r.hasRate || !r.canManage"
+                    (change)="toggleIncludeInTotal(r)"
+                  />
+                  <span>Учитывать в общем балансе</span>
+                </label>
+              </footer>
+            }
           </article>
         }
       </div>
-    }
-    @if (rows().length > 0) {
+
+      @if (summary().archivedCount > 0 || includeArchived()) {
+        <label class="archive-toggle">
+          <input
+            type="checkbox"
+            [checked]="includeArchived()"
+            (change)="toggleArchived(!includeArchived())"
+          />
+          <span>Показывать архивные счета</span>
+        </label>
+      }
+
+      <app-operations-list></app-operations-list>
+
+      <app-accounts-analytics></app-accounts-analytics>
+
       <button class="fab" type="button" (click)="openTxDialog()" aria-label="Внести операцию">
         <span class="material-symbols-outlined">add</span>
       </button>
@@ -123,12 +182,12 @@
   </main>
 </app-app-shell>
 
-<!-- ─── Create / Edit dialog ─── -->
+<!-- ─── Create / rename dialog ─── -->
 @if (showFormDialog()) {
   <app-modal-overlay size="md" (close)="closeFormDialog()">
     <header class="form__header">
       <h2 class="form__title">
-        {{ editingId() ? 'Редактировать счёт' : 'Новый счёт' }}
+        {{ editingId() ? 'Переименовать счёт' : 'Новый счёт' }}
       </h2>
       <button class="form__close" type="button" (click)="closeFormDialog()" aria-label="Закрыть">
         <span class="material-symbols-outlined">close</span>
@@ -142,9 +201,9 @@
           class="form__input"
           [class.form__input--invalid]="formAttempted() && formErrors().name"
           type="text"
-          name="name"
+          name="formName"
           [(ngModel)]="formName"
-          placeholder="Например: Тинькофф USD"
+          placeholder="Например: карта Тинькофф"
           autofocus
         />
         @if (formAttempted() && formErrors().name; as err) {
@@ -155,46 +214,64 @@
         }
       </label>
 
-      <label class="form__field">
-        <span class="form__label">Валюта</span>
-        <app-select
-          name="currency"
-          icon="payments"
-          placeholder="Выбрать валюту"
-          [options]="currencyOptions()"
-          [(ngModel)]="formCurrencyCode"
-        ></app-select>
-        @if (formAttempted() && formErrors().currency; as err) {
-          <span class="form__error" role="alert">
-            <span class="material-symbols-outlined">error</span>
-            {{ err }}
-          </span>
-        }
-      </label>
+      @if (!editingId()) {
+        <label class="form__field">
+          <span class="form__label">Валюта</span>
+          <app-select
+            [options]="currencyOptions()"
+            name="formCurrencyCode"
+            [(ngModel)]="formCurrencyCode"
+            placeholder="Выберите валюту"
+          ></app-select>
+          @if (formAttempted() && formErrors().currency; as err) {
+            <span class="form__error" role="alert">
+              <span class="material-symbols-outlined">error</span>
+              {{ err }}
+            </span>
+          }
+          <span class="form__hint">Поменять валюту потом нельзя — для другой валюты создайте отдельный счёт.</span>
+        </label>
 
-      <label class="form__field">
-        <span class="form__label">Текущий баланс</span>
-        <input
-          class="form__input"
-          [class.form__input--invalid]="formAttempted() && formErrors().balance"
-          type="text"
-          inputmode="decimal"
-          name="balance"
-          [(ngModel)]="formBalance"
-          placeholder="0,00"
-        />
-        @if (formAttempted() && formErrors().balance; as err) {
-          <span class="form__error" role="alert">
-            <span class="material-symbols-outlined">error</span>
-            {{ err }}
-          </span>
-        } @else {
-          <span class="form__hint">Сумма в валюте счёта. Для крипты можно указать до 8 знаков после запятой.</span>
+        @if (!isSolo()) {
+          <label class="form__field">
+            <span class="form__label">Кому принадлежит</span>
+            <app-select
+              [options]="scopeOptions"
+              name="formScope"
+              [(ngModel)]="formScope"
+            ></app-select>
+          </label>
         }
-      </label>
+
+        <label class="form__field">
+          <span class="form__label">Начальный остаток</span>
+          <input
+            class="form__input"
+            [class.form__input--invalid]="formAttempted() && formErrors().balance"
+            type="text"
+            inputmode="decimal"
+            name="formBalance"
+            [(ngModel)]="formBalance"
+            placeholder="0,00"
+          />
+          @if (formAttempted() && formErrors().balance; as err) {
+            <span class="form__error" role="alert">
+              <span class="material-symbols-outlined">error</span>
+              {{ err }}
+            </span>
+          }
+        </label>
+      } @else {
+        <p class="form__note">
+          Валюта и остаток не меняются здесь: валюта задаётся один раз при создании,
+          а остаток — операцией или поправкой.
+        </p>
+      }
 
       <div class="form__actions">
-        <button class="form__btn" type="button" (click)="closeFormDialog()">Отмена</button>
+        <button class="form__btn form__btn--ghost" type="button" (click)="closeFormDialog()">
+          Отмена
+        </button>
         <button class="form__btn form__btn--primary" type="submit">
           {{ editingId() ? 'Сохранить' : 'Создать' }}
         </button>
@@ -203,88 +280,209 @@
   </app-modal-overlay>
 }
 
-<!-- ─── Delete confirm ─── -->
+<!-- ─── Delete account dialog ─── -->
 @if (showDeleteDialog()) {
   <app-confirm-dialog
     icon="delete"
     title="Удалить счёт?"
-    [message]="'Счёт «' + deleteTargetName() + '» будет удалён. Это действие нельзя отменить.'"
+    [message]="'Счёт «' + (deleteTarget()?.name ?? '') + '» будет удалён. Если по нему есть операции, сервер предложит архив вместо удаления.'"
     confirmText="Удалить"
     (cancel)="cancelDelete()"
     (confirm)="confirmDelete()"
   ></app-confirm-dialog>
 }
 
-<!-- ─── Transaction dialog (operations are always personal; account is required) ─── -->
-@if (showTxDialog()) {
-  <app-modal-overlay size="md" (close)="closeTxDialog()">
+<!-- ─── Archive account dialog ─── -->
+@if (showArchiveDialog()) {
+  <app-confirm-dialog
+    icon="archive"
+    title="Убрать счёт в архив?"
+    [message]="'«' + (archiveTarget()?.name ?? '') + '» скроется из списка и перестанет попадать в общий баланс. История операций сохранится. Архивировать можно только счёт с нулевым остатком.'"
+    confirmText="В архив"
+    [danger]="false"
+    (cancel)="cancelArchive()"
+    (confirm)="confirmArchive()"
+  ></app-confirm-dialog>
+}
+
+<!-- ─── Adjustment dialog ─── -->
+@if (showAdjustDialog()) {
+  <app-modal-overlay size="md" (close)="closeAdjustDialog()">
     <header class="form__header">
-      <h2 class="form__title">Новая операция</h2>
-      <button class="form__close" type="button" (click)="closeTxDialog()" aria-label="Закрыть">
+      <h2 class="form__title">Поправить остаток</h2>
+      <button class="form__close" type="button" (click)="closeAdjustDialog()" aria-label="Закрыть">
         <span class="material-symbols-outlined">close</span>
       </button>
     </header>
 
-    <form class="form" (ngSubmit)="saveTransaction()" novalidate>
-      <!-- Type: expense / income -->
-      <div class="form__field">
-        <span class="form__label">Тип операции</span>
-        <div class="type-toggle">
-          <button
-            type="button"
-            class="type-toggle__btn"
-            [class.type-toggle__btn--active]="txType === 'expense'"
-            (click)="txType = 'expense'"
-          >
-            <span class="material-symbols-outlined">remove</span>
-            Расход
-          </button>
-          <button
-            type="button"
-            class="type-toggle__btn"
-            [class.type-toggle__btn--active]="txType === 'income'"
-            (click)="txType = 'income'"
-          >
-            <span class="material-symbols-outlined">add</span>
-            Доход
-          </button>
-        </div>
-      </div>
+    <form class="form" (ngSubmit)="saveAdjust()" novalidate>
+      @if (adjustTarget(); as target) {
+        <p class="form__note">
+          {{ target.name }} — сейчас
+          <strong>{{ formatBalance(target.balance, target.currencyCode) }}</strong>.
+          Укажите, на сколько изменить: со знаком минус остаток уменьшится.
+          Поправка попадёт в историю отдельной операцией.
+        </p>
+      }
 
-      <!-- Description -->
       <label class="form__field">
-        <span class="form__label">Описание</span>
+        <span class="form__label">Изменить на{{ adjustTarget() ? ' · ' + adjustTarget()!.currencyCode : '' }}</span>
         <input
           class="form__input"
-          [class.form__input--invalid]="txAttempted() && txErrors().title"
+          [class.form__input--invalid]="adjustAttempted() && adjustErrors().amount"
           type="text"
-          name="txTitle"
-          [(ngModel)]="txTitle"
-          placeholder="Например: продукты"
+          inputmode="decimal"
+          name="adjustAmount"
+          [(ngModel)]="adjustAmount"
+          placeholder="Например: -250,00"
           autofocus
         />
-        @if (txAttempted() && txErrors().title; as err) {
+        @if (adjustAttempted() && adjustErrors().amount; as err) {
           <span class="form__error" role="alert">
             <span class="material-symbols-outlined">error</span>
             {{ err }}
           </span>
         }
+        @if (adjustPreview(); as preview) {
+          <span class="form__hint">Станет {{ preview }}</span>
+        }
       </label>
 
-      <!-- Amount + date -->
       <div class="form__row">
         <label class="form__field">
-          <span class="form__label">Сумма{{ txAmountCurrencyHint() }}</span>
+          <span class="form__label">Причина</span>
           <input
             class="form__input"
-            [class.form__input--invalid]="txAttempted() && txErrors().amount"
+            type="text"
+            name="adjustTitle"
+            [(ngModel)]="adjustTitle"
+            placeholder="Корректировка остатка"
+          />
+        </label>
+
+        <label class="form__field">
+          <span class="form__label">Дата</span>
+          <app-date-picker name="adjustDate" [(ngModel)]="adjustDate" placeholder="Сегодня"></app-date-picker>
+        </label>
+      </div>
+
+      <div class="form__actions">
+        <button class="form__btn form__btn--ghost" type="button" (click)="closeAdjustDialog()">
+          Отмена
+        </button>
+        <button class="form__btn form__btn--primary" type="submit">
+          Применить
+        </button>
+      </div>
+    </form>
+  </app-modal-overlay>
+}
+
+<!-- ─── Transfer dialog ─── -->
+@if (showTransferDialog()) {
+  <app-modal-overlay size="md" (close)="closeTransferDialog()">
+    <header class="form__header">
+      <h2 class="form__title">Перевод между счетами</h2>
+      <button class="form__close" type="button" (click)="closeTransferDialog()" aria-label="Закрыть">
+        <span class="material-symbols-outlined">close</span>
+      </button>
+    </header>
+
+    <form class="form" (ngSubmit)="saveTransfer()" novalidate>
+      <p class="form__note">
+        Перевод не расход и не доход — в статистику трат он не попадёт,
+        но оба баланса изменятся.
+      </p>
+
+      <div class="form__row">
+        <label class="form__field">
+          <span class="form__label">Откуда</span>
+          <app-select
+            [options]="transferAccountOptions()"
+            name="transferFromId"
+            [(ngModel)]="transferFromId"
+            placeholder="Счёт списания"
+          ></app-select>
+          @if (transferAttempted() && transferErrors().from; as err) {
+            <span class="form__error" role="alert">
+              <span class="material-symbols-outlined">error</span>
+              {{ err }}
+            </span>
+          }
+        </label>
+
+        <label class="form__field">
+          <span class="form__label">Куда</span>
+          <app-select
+            [options]="transferAccountOptions()"
+            name="transferToId"
+            [(ngModel)]="transferToId"
+            placeholder="Счёт зачисления"
+          ></app-select>
+          @if (transferAttempted() && transferErrors().to; as err) {
+            <span class="form__error" role="alert">
+              <span class="material-symbols-outlined">error</span>
+              {{ err }}
+            </span>
+          }
+        </label>
+      </div>
+
+      <div class="form__row">
+        <label class="form__field">
+          <span class="form__label">Списать{{ transferFromHint() }}</span>
+          <input
+            class="form__input"
+            [class.form__input--invalid]="transferAttempted() && transferErrors().fromAmount"
             type="text"
             inputmode="decimal"
-            name="txAmount"
-            [(ngModel)]="txAmount"
+            name="transferFromAmount"
+            [(ngModel)]="transferFromAmount"
             placeholder="0,00"
           />
-          @if (txAttempted() && txErrors().amount; as err) {
+          @if (transferAttempted() && transferErrors().fromAmount; as err) {
+            <span class="form__error" role="alert">
+              <span class="material-symbols-outlined">error</span>
+              {{ err }}
+            </span>
+          }
+        </label>
+
+        @if (!transferSameCurrency()) {
+          <label class="form__field">
+            <span class="form__label">Зачислить{{ transferToHint() }}</span>
+            <input
+              class="form__input"
+              [class.form__input--invalid]="transferAttempted() && transferErrors().toAmount"
+              type="text"
+              inputmode="decimal"
+              name="transferToAmount"
+              [(ngModel)]="transferToAmount"
+              placeholder="0,00"
+            />
+            @if (transferAttempted() && transferErrors().toAmount; as err) {
+              <span class="form__error" role="alert">
+                <span class="material-symbols-outlined">error</span>
+                {{ err }}
+              </span>
+            }
+            <span class="form__hint">Валюты разные — укажите, сколько реально зачислили.</span>
+          </label>
+        }
+      </div>
+
+      <div class="form__row">
+        <label class="form__field">
+          <span class="form__label">Описание</span>
+          <input
+            class="form__input"
+            [class.form__input--invalid]="transferAttempted() && transferErrors().title"
+            type="text"
+            name="transferTitle"
+            [(ngModel)]="transferTitle"
+            placeholder="Например: обмен валюты"
+          />
+          @if (transferAttempted() && transferErrors().title; as err) {
             <span class="form__error" role="alert">
               <span class="material-symbols-outlined">error</span>
               {{ err }}
@@ -294,51 +492,23 @@
 
         <label class="form__field">
           <span class="form__label">Дата</span>
-          <app-date-picker name="txDate" [(ngModel)]="txDate" placeholder="Сегодня"></app-date-picker>
+          <app-date-picker name="transferDate" [(ngModel)]="transferDate" placeholder="Сегодня"></app-date-picker>
         </label>
       </div>
 
-      <!-- Account picker (replaces "Личный/Общий" toggle from finance page) -->
-      <div class="form__field">
-        <span class="form__label">Счёт</span>
-        <div class="account-picker">
-          @for (a of accounts(); track a.id) {
-            <button
-              type="button"
-              class="account-picker__btn"
-              [class.account-picker__btn--active]="txAccountId === a.id"
-              (click)="txAccountId = a.id"
-            >
-              <span class="material-symbols-outlined">account_balance_wallet</span>
-              <span class="account-picker__name">{{ a.name }}</span>
-              <span class="account-picker__balance">{{ formatBalance(a.balance, a.currencyCode) }}</span>
-            </button>
-          }
-        </div>
-        @if (txAttempted() && txErrors().account; as err) {
-          <span class="form__error" role="alert">
-            <span class="material-symbols-outlined">error</span>
-            {{ err }}
-          </span>
-        }
-      </div>
-
-      <!-- Category -->
-      <label class="form__field">
-        <span class="form__label">Категория</span>
-        <app-select
-          name="txCategory"
-          icon="category"
-          placeholder="Без категории"
-          [options]="categorySelectOptions()"
-          [(ngModel)]="txCategoryId"
-        ></app-select>
-      </label>
-
       <div class="form__actions">
-        <button class="form__btn" type="button" (click)="closeTxDialog()">Отмена</button>
-        <button class="form__btn form__btn--primary" type="submit">Добавить</button>
+        <button class="form__btn form__btn--ghost" type="button" (click)="closeTransferDialog()">
+          Отмена
+        </button>
+        <button class="form__btn form__btn--primary" type="submit">
+          Перевести
+        </button>
       </div>
     </form>
   </app-modal-overlay>
+}
+
+<!-- ─── Operation dialog ─── -->
+@if (showTxDialog()) {
+  <app-transaction-dialog [presetAccountId]="txPresetAccountId()" (closed)="closeTxDialog()" />
 }

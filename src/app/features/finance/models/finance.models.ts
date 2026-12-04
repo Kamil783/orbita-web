@@ -1,44 +1,5 @@
 // ─── Domain models ───
 
-export interface Category {
-  id: string;
-  name: string;
-  icon: string;
-  bg: string;
-  color: string;
-  weeklyLimit?: number;  // kopecks, 0 or undefined = not set
-  monthlyLimit?: number; // kopecks, 0 or undefined = not set
-}
-
-/**
- * Transaction "wallet" — which budget the operation belongs to.
- *
- * - `personal` — личные деньги пользователя (никак не влияют на общий баланс).
- * - `shared`   — общий баланс (пара/семья); списывается с `/api/Finance/balance`.
- * - `team`     — командный бюджет (рабочая команда, общий проект и т.п.).
- *
- * For backwards compatibility creation/update DTOs still send `fromBalance`
- * (`true` ⇔ `shared`, `false` ⇔ `personal`) — the server may map it to
- * `transactionType` on the way in. Responses always include `transactionType`.
- */
-export type TransactionType = 'personal' | 'shared' | 'team';
-
-export interface Transaction {
-  id: string;
-  categoryId: string;
-  title: string;
-  date: string;
-  amount: number;             // kopecks, negative = expense, positive = income
-  timestamp: number;          // ms since epoch
-  /** Wallet/source of the transaction (new field — preferred). */
-  transactionType: TransactionType;
-  /**
-   * Legacy boolean kept for backwards compatibility on older responses.
-   * `true` = shared, `false` = personal. Prefer `transactionType` when available.
-   */
-  fromBalance?: boolean;
-}
-
 export interface SavingsGoal {
   id: string;
   name: string;
@@ -49,11 +10,6 @@ export interface SavingsGoal {
 export interface SpendingLimits {
   monthlyLimit: number; // kopecks, 0 = not set
   weeklyLimit: number;  // kopecks, 0 = not set
-}
-
-export interface ChartDataPoint {
-  label: string;
-  value: number;        // rubles
 }
 
 // ─── Recurring (mandatory) payments ───
@@ -82,8 +38,6 @@ export interface UpdateRecurringPaymentDto {
 
 // ─── Shopping list ───
 
-export type ShoppingListType = 'personal' | 'shared' | 'team';
-
 export interface ShoppingListItem {
   id: string;
   name: string;
@@ -97,7 +51,9 @@ export interface ShoppingList {
   name: string;
   items: ShoppingListItem[];
   createdAt: number;     // ms since epoch
-  listType: ShoppingListType;
+  creatorId: string;
+  /** Planned RUB source for future purchases; null means no tracked account. */
+  accountId: string | null;
   pinned: boolean;       // pinned lists are always shown on top
 }
 
@@ -180,40 +136,6 @@ export interface UpdatePlannedPurchaseDto {
 
 // ─── Request DTOs ───
 
-export interface CreateCategoryDto {
-  name: string;
-  icon: string;
-  bg: string;
-  color: string;
-  weeklyLimit?: number;
-  monthlyLimit?: number;
-}
-
-export interface UpdateCategoryDto {
-  name?: string;
-  icon?: string;
-  bg?: string;
-  color?: string;
-  weeklyLimit?: number;
-  monthlyLimit?: number;
-}
-
-export interface CreateTransactionDto {
-  categoryId: string;
-  title: string;
-  amount: number;       // kopecks, signed
-  fromBalance: boolean; // true = deduct from balance, false = external source
-  date?: string;        // ISO date 'YYYY-MM-DD', defaults to today on backend
-}
-
-export interface UpdateTransactionDto {
-  categoryId?: string | null;
-  title?: string;
-  amount?: number;      // kopecks, signed
-  fromBalance?: boolean;
-  date?: string;        // ISO date 'YYYY-MM-DD'
-}
-
 export interface CreateSavingsGoalDto {
   name: string;
   target: number;       // kopecks
@@ -234,14 +156,7 @@ export interface WithdrawSavingsGoalDto {
 
 export interface CreateShoppingListDto {
   name: string;
-  /**
-   * Wallet source for the list, analogous to a transaction.
-   *   `false` → personal список,
-   *   `true`  → shared (общий) список.
-   * Team-type lists are created via a separate workspace flow, not from this DTO.
-   * The server is responsible for mapping `fromBalance` → `listType`.
-   */
-  fromBalance: boolean;
+  accountId: string | null;
 }
 
 export interface CreateShoppingListItemDto {
@@ -257,7 +172,8 @@ export interface UpdateShoppingListItemDto {
 export interface UpdateShoppingListDto {
   name?: string;
   pinned?: boolean;
-  listType?: ShoppingListType;
+  /** Omitted keeps the source; null selects no account. */
+  accountId?: string | null;
 }
 
 export interface ReorderShoppingListItemsDto {
@@ -268,48 +184,5 @@ export interface ToggleShoppingListItemDto {
   bought: boolean;
 }
 
-export interface AdjustBalanceDto {
-  amount: number;       // kopecks, signed delta
-}
-
-// ─── Response models ───
-
-export interface BalanceResponse {
-  balance: number;      // kopecks
-}
-
-export interface PreviousMonthBalanceResponse {
-  balance: number;      // kopecks
-}
-
-// ─── UI constants ───
-
-export const ICON_OPTIONS: { icon: string; label: string }[] = [
-  { icon: 'restaurant', label: 'Еда' },
-  { icon: 'shopping_bag', label: 'Покупки' },
-  { icon: 'directions_car', label: 'Транспорт' },
-  { icon: 'home', label: 'Жильё' },
-  { icon: 'local_hospital', label: 'Здоровье' },
-  { icon: 'school', label: 'Образование' },
-  { icon: 'sports_esports', label: 'Развлечения' },
-  { icon: 'checkroom', label: 'Одежда' },
-  { icon: 'pets', label: 'Питомцы' },
-  { icon: 'flight', label: 'Путешествия' },
-  { icon: 'payments', label: 'Зарплата' },
-  { icon: 'savings', label: 'Накопления' },
-  { icon: 'subscriptions', label: 'Подписки' },
-  { icon: 'fitness_center', label: 'Спорт' },
-  { icon: 'coffee', label: 'Кофе' },
-  { icon: 'redeem', label: 'Подарки' },
-];
-
-export const COLOR_OPTIONS: { bg: string; color: string }[] = [
-  { bg: '#fff7ed', color: '#ea580c' },
-  { bg: '#eff6ff', color: '#2563eb' },
-  { bg: '#f0fdf4', color: '#16a34a' },
-  { bg: '#faf5ff', color: '#9333ea' },
-  { bg: '#fefce8', color: '#a16207' },
-  { bg: '#fef2f2', color: '#dc2626' },
-  { bg: '#f0f9ff', color: '#0891b2' },
-  { bg: '#fdf2f8', color: '#db2777' },
-];
+// Balances and operations are no longer modelled here: they belong to the
+// account ledger in `features/accounts`.

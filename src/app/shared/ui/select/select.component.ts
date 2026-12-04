@@ -1,5 +1,5 @@
 import {
-  Component, ElementRef, HostListener,
+  Component, DestroyRef, ElementRef, HostListener,
   computed, forwardRef, inject, input, signal,
 } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
@@ -42,6 +42,20 @@ export class SelectComponent implements ControlValueAccessor {
     return opt ? opt.label : '';
   });
 
+  constructor() {
+    // Capture phase: a dialog underneath also closes on Escape, and the open
+    // dropdown is what sits on top, so it takes the key and stops there.
+    document.addEventListener('keydown', this.onEscape, true);
+    inject(DestroyRef).onDestroy(() =>
+      document.removeEventListener('keydown', this.onEscape, true));
+  }
+
+  private readonly onEscape = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape' || !this.isOpen()) return;
+    event.stopPropagation();
+    this.isOpen.set(false);
+  };
+
   @HostListener('document:click', ['$event'])
   onDocumentClick(event: MouseEvent): void {
     if (!this.elementRef.nativeElement.contains(event.target as Node)) {
@@ -55,15 +69,27 @@ export class SelectComponent implements ControlValueAccessor {
   }
 
   select(opt: SelectOption): void {
-    this.selectedValue.set(opt.value);
-    this.onChange(opt.value);
+    this.commit(opt.value);
+    this.isOpen.set(false);
+  }
+
+  /**
+   * Pick "no value". Every select offers it as the first option, so going back
+   * to «все …» never depends on spotting the small clear button.
+   */
+  selectEmpty(): void {
+    this.commit('');
     this.isOpen.set(false);
   }
 
   clear(event: MouseEvent): void {
     event.stopPropagation();
-    this.selectedValue.set('');
-    this.onChange('');
+    this.commit('');
+  }
+
+  private commit(value: string): void {
+    this.selectedValue.set(value);
+    this.onChange(value);
   }
 
   // ControlValueAccessor

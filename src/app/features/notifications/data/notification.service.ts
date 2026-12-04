@@ -25,6 +25,9 @@ export class NotificationService implements OnDestroy {
 
   private hubConnection: signalR.HubConnection | null = null;
   private tokenFactory: (() => string | null) | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private sessionVersion = 0;
+  private loadRequestId = 0;
 
   private readonly _notifications = signal<AppNotification[]>([]);
   private readonly _toasts = signal<AppNotification[]>([]);
@@ -38,8 +41,21 @@ export class NotificationService implements OnDestroy {
 
   /** Load initial notifications from API */
   loadNotifications(): void {
-    this.http.get<AppNotification[]>(`${this.apiUrl}/api/Notifications`)
-      .subscribe(list => this._notifications.set(list));
+    const session = this.sessionVersion;
+    const request = ++this.loadRequestId;
+    const knownIds = new Set(this._notifications().map(n => n.id));
+    this.http.get<AppNotification[]>(`${this.apiUrl}/api/Notifications`).subscribe({
+      next: list => {
+        if (session !== this.sessionVersion || request !== this.loadRequestId) return;
+        // Сохраняем сообщения, пришедшие по SignalR, пока выполнялся HTTP-запрос.
+        const arrivals = this._notifications().filter(n => !knownIds.has(n.id));
+        const merged = new Map([...list, ...arrivals].map(n => [n.id, n]));
+        this._notifications.set([...merged.values()].sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+        ));
+      },
+      error: err => console.warn('Failed to load notifications:', err.message),
+    });
   }
 
   /** Start SignalR connection */
@@ -55,25 +71,57 @@ export class NotificationService implements OnDestroy {
       .withAutomaticReconnect()
       .build();
 
-    this.hubConnection.on('ReceiveNotification', (notification: AppNotification) => {
-      this.handleIncoming(notification);
+    const currentConnection = this.hubConnection;
+    currentConnection.on('ReceiveNotification', (notification: AppNotification) => {
+      if (this.hubConnection === currentConnection) this.handleIncoming(notification);
     });
 
-    this.hubConnection.start().catch(err => {
-      console.warn('SignalR connection failed (hub not available yet):', err.message);
+    const connection = this.hubConnection;
+    connection.onreconnected(() => {
+      if (this.hubConnection === connection) this.loadNotifications();
     });
+    connection.onclose(() => this.scheduleReconnect(connection));
+    void this.connect(connection);
+  }
+
+  private async connect(connection: signalR.HubConnection): Promise<void> {
+    if (this.hubConnection !== connection || connection.state !== signalR.HubConnectionState.Disconnected) return;
+    try {
+      await connection.start();
+      if (this.hubConnection === connection) this.loadNotifications();
+    } catch (err) {
+      if (this.hubConnection !== connection) return;
+      console.warn('SignalR connection failed; retrying:', err);
+      this.scheduleReconnect(connection);
+    }
+  }
+
+  private scheduleReconnect(connection: signalR.HubConnection): void {
+    if (this.hubConnection !== connection || this.reconnectTimer !== null) return;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.connect(connection);
+    }, 5000);
   }
 
   /** Stop SignalR connection */
   stopConnection(): void {
-    this.hubConnection?.stop();
+    const connection = this.hubConnection;
     this.hubConnection = null;
     this.tokenFactory = null;
+    this.sessionVersion++;
+    if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this._notifications.set([]);
+    this._toasts.set([]);
+    void connection?.stop().catch(err => console.warn('SignalR stop failed:', err));
   }
 
   /** Push a notification (used by SignalR callback) */
   handleIncoming(notification: AppNotification): void {
-    this._notifications.update(list => [notification, ...list]);
+    const known = this._notifications().some(n => n.id === notification.id);
+    this._notifications.update(list => [notification, ...list.filter(n => n.id !== notification.id)]);
+    if (known) return;
 
     this._toasts.update(list => [...list, notification]);
 

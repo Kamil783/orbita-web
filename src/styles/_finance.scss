@@ -1,0 +1,9 @@
+// ═══════════════════════════════════════
+// Finance accent palette
+// Shared by the finance page and every features/finance/ui component.
+// Variables only — no selectors, so `@use` never duplicates output.
+// ═══════════════════════════════════════
+
+$accent: #facc15;
+$accent-light: rgba(250, 204, 21, 0.12);
+$accent-border: rgba(250, 204, 21, 0.30);
