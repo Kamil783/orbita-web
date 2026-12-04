@@ -18,6 +18,8 @@ import { formatKopecks, parseAmount } from '../../../money/data/money.util';
 import { ModalOverlayComponent } from '../../../../shared/ui/modal-overlay/modal-overlay.component';
 import { DatePickerComponent } from '../../../../shared/ui/date-picker/date-picker.component';
 import { SelectComponent } from '../../../../shared/ui/select/select.component';
+import { SearchFieldComponent } from '../../../../shared/ui/search-field/search-field.component';
+import { matchesSearch, normalizeSearch } from '../../../../shared/data/search.util';
 
 /** Rows added to the list at a time. */
 const PAGE_SIZE = 50;
@@ -34,7 +36,7 @@ const PAGE_SIZE = 50;
 @Component({
   selector: 'app-transactions-list',
   standalone: true,
-  imports: [FormsModule, ModalOverlayComponent, DatePickerComponent, SelectComponent],
+  imports: [FormsModule, ModalOverlayComponent, DatePickerComponent, SelectComponent, SearchFieldComponent],
   templateUrl: './transactions-list.component.html',
   styleUrl: './transactions-list.component.scss',
 })
@@ -47,6 +49,9 @@ export class TransactionsListComponent {
 
   readonly isSolo = this.userService.isSolo;
   readonly categories = this.categoriesService.categories;
+
+  /** Search box in this card's own header — matched against title and category. */
+  readonly search = signal('');
 
   // ─── Filters ───
 
@@ -108,12 +113,14 @@ export class TransactionsListComponent {
     const authorId = this.authorFilter();
     const from = this.dateFrom();
     const to = this.dateTo();
+    const term = normalizeSearch(this.search());
 
     const fromTs = from ? new Date(`${from}T00:00:00`).getTime() : null;
     const toTs = to ? new Date(`${to}T23:59:59.999`).getTime() : null;
 
     return this.rows().filter(tx => {
       if (!passesSourceFilter(tx, filter)) return false;
+      if (!matchesSearch(term, tx.title, tx.categoryName)) return false;
       if (categoryId && tx.categoryId !== categoryId) return false;
       if (authorId && tx.creatorId !== authorId) return false;
       if (fromTs !== null && tx.timestamp < fromTs) return false;
@@ -132,6 +139,7 @@ export class TransactionsListComponent {
 
   private readonly resetPaging = effect(() => {
     this.filter();
+    this.search();
     this.categoryFilter();
     this.authorFilter();
     this.dateFrom();

@@ -196,16 +196,12 @@
         </button>
       }
     </div>
-    <div class="backlog__search">
-      <span class="material-symbols-outlined backlog__search-icon">search</span>
-      <input
-        class="backlog__search-input"
-        type="text"
-        placeholder="Поиск задач..."
-        [value]="searchQuery()"
-        (input)="onSearch($event)"
-      />
-    </div>
+
+    <app-search-field
+      class="backlog__search"
+      placeholder="Поиск задач..."
+      [(value)]="search"
+    />
   </div>
 
   <!-- Add task form (inline) -->

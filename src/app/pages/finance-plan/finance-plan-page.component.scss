@@ -266,6 +266,14 @@ $accent-soft: rgba(250, 204, 21, 0.14);
   gap: 12px;
   margin-bottom: 20px;
   flex-wrap: wrap;
+  // These selects sit straight on the page background, which is the control
+  // fill's own colour in the light theme; the panel colour keeps them visible.
+  --control-bg: var(--surface-panel);
+}
+
+.filters__search {
+  width: 240px;
+  flex: 0 0 240px;
 }
 
 .filters__group {
@@ -279,9 +287,6 @@ $accent-soft: rgba(250, 204, 21, 0.14);
   min-width: 200px;
 }
 
-// On light theme `--surface-input` equals `--surface-app` (page background),
-// so the three filter selects blended into the page. Force a distinct surface
-// — same approach as the stat cards on this page.
 .filters__reset {
   display: inline-flex;
   align-items: center;

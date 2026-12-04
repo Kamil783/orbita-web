@@ -3,6 +3,8 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AppShellComponent } from '../../shared/ui/app-shell/app-shell.component';
 import { TopbarComponent } from '../../shared/ui/topbar/topbar.component';
+import { SearchFieldComponent } from '../../shared/ui/search-field/search-field.component';
+import { matchesSearch, normalizeSearch } from '../../shared/data/search.util';
 import { ModalOverlayComponent } from '../../shared/ui/modal-overlay/modal-overlay.component';
 import { ConfirmDialogComponent } from '../../shared/ui/confirm-dialog/confirm-dialog.component';
 import { SelectComponent, SelectOption } from '../../shared/ui/select/select.component';
@@ -48,6 +50,7 @@ interface AccountRow {
   imports: [
     AppShellComponent,
     TopbarComponent,
+    SearchFieldComponent,
     ModalOverlayComponent,
     ConfirmDialogComponent,
     SelectComponent,
@@ -70,6 +73,8 @@ export class AccountsPageComponent implements OnInit {
 
   readonly categories = this.categoriesService.categories;
   readonly title = 'Счета';
+  /** Search box above the grid — narrows the cards by name or currency. */
+  readonly searchTerm = signal('');
 
   /** A one-person team has nothing to share — the scope picker stays hidden. */
   readonly isSolo = this.userService.isSolo;
@@ -142,6 +147,16 @@ export class AccountsPageComponent implements OnInit {
         hasRate: convertedRub != null,
       };
     });
+  });
+
+  /**
+   * The cards on screen. Separate from `rows()` on purpose: the hero totals
+   * below count every account, searched or not.
+   */
+  readonly visibleRows = computed(() => {
+    const term = normalizeSearch(this.searchTerm());
+    if (!term) return this.rows();
+    return this.rows().filter(r => matchesSearch(term, r.name, r.currencyCode, r.currencyName));
   });
 
   /** All-time totals breakdown for the hero card. */

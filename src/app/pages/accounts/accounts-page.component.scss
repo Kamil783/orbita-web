@@ -173,10 +173,37 @@ $accent-text: var(--color-primary);
 }
 
 // ─── Account list ───
+// Header of the accounts grid: its title and the search that narrows it.
+.accounts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.accounts-head__title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-900);
+}
+
+.accounts-head__search {
+  width: 240px;
+  flex: 0 1 240px;
+}
+
 .accounts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 16px;
+}
+
+// A search that matches nothing: one message across the whole grid.
+.empty--inline {
+  grid-column: 1 / -1;
+  padding: 40px 24px;
 }
 
 .account {

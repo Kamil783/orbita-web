@@ -1,6 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../../environments/environment';
+import { matchesSearch, normalizeSearch } from '../../../shared/data/search.util';
 import { CalendarEvent, CalendarDayInfo, CalendarMonthCell, CalendarViewMode, DAY_NAMES_SHORT } from '../models/calendar-event.models';
 
 const MONTH_NAMES = [
@@ -84,6 +85,20 @@ export class CalendarService {
   private readonly _googleConnected = signal(false);
 
   readonly events = this._events.asReadonly();
+
+  /**
+   * The page's topbar search. It lives here because all three views (day,
+   * week, month) read their events through this service — filtering once at
+   * the source keeps them in step.
+   */
+  readonly searchTerm = signal('');
+
+  /** Events the current search leaves on screen. */
+  private readonly visibleEvents = computed(() => {
+    const term = normalizeSearch(this.searchTerm());
+    if (!term) return this._events();
+    return this._events().filter(e => matchesSearch(term, e.title, e.location));
+  });
   readonly viewMode = this._viewMode.asReadonly();
   readonly selectedDate = this._selectedDate.asReadonly();
   readonly googleConnected = this._googleConnected.asReadonly();
@@ -132,7 +147,7 @@ export class CalendarService {
 
   readonly eventsForDay = computed(() => {
     const dateStr = toDateString(this._selectedDate());
-    return this._events().filter(e => e.date === dateStr);
+    return this.visibleEvents().filter(e => e.date === dateStr);
   });
 
   /** 6×7 grid of days for the month view (anchored on Monday) */
@@ -154,7 +169,7 @@ export class CalendarService {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const events = this._events();
+    const events = this.visibleEvents();
 
     return Array.from({ length: 42 }, (_, i) => {
       const date = new Date(gridStart);
@@ -203,7 +218,7 @@ export class CalendarService {
 
   eventsForDate(date: Date): CalendarEvent[] {
     const dateStr = toDateString(date);
-    return this._events().filter(e => e.date === dateStr);
+    return this.visibleEvents().filter(e => e.date === dateStr);
   }
 
   addEvent(event: Omit<CalendarEvent, 'id'>): void {

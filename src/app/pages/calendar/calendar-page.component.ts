@@ -1,6 +1,7 @@
 import { Component, OnInit, inject, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { AppShellComponent } from '../../shared/ui/app-shell/app-shell.component';
+import { SearchFieldComponent } from '../../shared/ui/search-field/search-field.component';
 import { TopbarComponent } from '../../shared/ui/topbar/topbar.component';
 import { CalendarService } from '../../features/calendar/data/calendar.service';
 import {
@@ -19,7 +20,7 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
 @Component({
   selector: 'app-calendar-page',
   standalone: true,
-  imports: [AppShellComponent, TopbarComponent, CommonModule, EventCreatePanelComponent],
+  imports: [AppShellComponent, TopbarComponent, CommonModule, EventCreatePanelComponent, SearchFieldComponent],
   templateUrl: './calendar-page.component.html',
   styleUrl: './calendar-page.component.scss',
 })
@@ -35,6 +36,9 @@ export class CalendarPageComponent implements OnInit {
   readonly showCreatePanel = signal(false);
 
   ngOnInit(): void {
+    // The term lives in the service (all three views read through it), so
+    // clear it on entry — every search box in the app starts empty.
+    this.calendarService.searchTerm.set('');
     this.calendarService.loadEvents();
     this.calendarService.loadGoogleStatus();
   }

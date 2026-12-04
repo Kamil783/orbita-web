@@ -17,6 +17,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  // Always as tall as a control, with or without one in it. The operations
+  // and shopping-list columns stand side by side, and a search box in one
+  // header pushed that whole column down past its neighbour.
+  min-height: var(--control-height-sm);
   margin-bottom: 16px;
   padding: 0 4px;
 }
@@ -26,6 +30,12 @@
   font-size: 18px;
   font-weight: 700;
   color: var(--text-900);
+}
+
+// The list's own search, so typing and the rows it narrows stay together.
+.section-header__search {
+  width: 220px;
+  flex: 0 1 220px;
 }
 
 .section-header__link {

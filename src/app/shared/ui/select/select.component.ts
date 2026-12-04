@@ -35,6 +35,13 @@ export class SelectComponent implements ControlValueAccessor {
   private onChange: (val: string) => void = () => {};
   private onTouched: () => void = () => {};
 
+  /**
+   * Whether to add the built-in "no value" row. Several callers pass an empty
+   * option of their own with a label that fits their filter («Все категории»),
+   * and two identical rows in one dropdown is worse than none.
+   */
+  readonly showEmptyOption = computed(() => !this.options().some(o => !o.value));
+
   readonly displayValue = computed(() => {
     const val = this.selectedValue();
     if (!val) return '';

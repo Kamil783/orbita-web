@@ -1,6 +1,11 @@
 <div class="transactions-section">
   <div class="section-header">
     <h3 class="section-header__title">Операции</h3>
+    <app-search-field
+      class="section-header__search"
+      placeholder="Поиск операций..."
+      [(value)]="search"
+    />
   </div>
 
   <div class="transactions-card">
@@ -171,7 +176,11 @@
       } @empty {
         <div class="transactions-card__empty">
           <span class="material-symbols-outlined transactions-card__empty-icon">receipt_long</span>
-          <p>Нет операций</p>
+          @if (search().trim()) {
+            <p>Ничего не найдено по запросу «{{ search().trim() }}»</p>
+          } @else {
+            <p>Нет операций</p>
+          }
         </div>
       }
 

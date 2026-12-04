@@ -7,8 +7,14 @@
     <div class="shopping-lists-card">
       <!-- Same card toolbar as the operations list, so both columns line up. -->
       <div class="tx-tabs">
-        <button class="tx-tabs__btn" type="button" [class.tx-tabs__btn--active]="authorFilter() === 'mine'" (click)="authorFilter.set('mine')">Мои</button>
-        <button class="tx-tabs__btn" type="button" [class.tx-tabs__btn--active]="authorFilter() === ''" (click)="authorFilter.set('')">Все</button>
+        <button class="tx-tabs__btn" type="button" [class.tx-tabs__btn--active]="authorFilter() === 'mine'" (click)="authorFilter.set('mine')">
+          <span class="material-symbols-outlined tx-tabs__icon">person</span>
+          Мои
+        </button>
+        <button class="tx-tabs__btn" type="button" [class.tx-tabs__btn--active]="authorFilter() === ''" (click)="authorFilter.set('')">
+          <span class="material-symbols-outlined tx-tabs__icon">group</span>
+          Все
+        </button>
         <button
           class="tx-tabs__btn tx-tabs__btn--icon"
           [class.tx-tabs__btn--active]="showFilters() || hasActiveFilters()"

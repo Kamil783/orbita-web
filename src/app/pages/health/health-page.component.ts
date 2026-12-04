@@ -2,8 +2,10 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AppShellComponent } from '../../shared/ui/app-shell/app-shell.component';
+import { SearchFieldComponent } from '../../shared/ui/search-field/search-field.component';
 import { TopbarComponent } from '../../shared/ui/topbar/topbar.component';
 import { HealthService, AiAnalysisResult } from '../../features/health/data/health.service';
+import { matchesSearch, normalizeSearch } from '../../shared/data/search.util';
 import {
   FoodEntry,
   MealCategory,
@@ -14,7 +16,7 @@ import {
 @Component({
   selector: 'app-health-page',
   standalone: true,
-  imports: [CommonModule, AppShellComponent, TopbarComponent, FormsModule],
+  imports: [CommonModule, AppShellComponent, TopbarComponent, FormsModule, SearchFieldComponent],
   templateUrl: './health-page.component.html',
   styleUrl: './health-page.component.scss',
 })
@@ -22,6 +24,8 @@ export class HealthPageComponent implements OnInit {
   private readonly healthService = inject(HealthService);
 
   readonly title = 'Здоровье';
+  /** Search box in the journal header — narrows the open day's entries. */
+  readonly searchTerm = signal('');
   readonly mealIconOptions = MEAL_ICON_OPTIONS;
 
   // ─── State ───
@@ -69,14 +73,24 @@ export class HealthPageComponent implements OnInit {
 
   readonly mealGroups = computed(() => {
     const cats = this.sortedMealCategories();
-    const entries = this.foodEntries();
-    return cats.map(cat => ({
-      ...cat,
-      entries: entries.filter(e => e.mealCategoryId === cat.id),
-      totalCalories: entries
-        .filter(e => e.mealCategoryId === cat.id)
-        .reduce((s, e) => s + e.calories, 0),
-    }));
+    const term = normalizeSearch(this.searchTerm());
+    const entries = term
+      ? this.foodEntries().filter(e => matchesSearch(term, e.name, e.portion))
+      : this.foodEntries();
+
+    const groups = cats.map(cat => {
+      const own = entries.filter(e => e.mealCategoryId === cat.id);
+      return {
+        ...cat,
+        entries: own,
+        // Of what is shown, so the number never contradicts the rows below it.
+        totalCalories: own.reduce((s, e) => s + e.calories, 0),
+      };
+    });
+
+    // While searching, a category with no match is noise rather than a prompt
+    // to add something there.
+    return term ? groups.filter(g => g.entries.length > 0) : groups;
   });
 
   // ─── Ring calculations ───

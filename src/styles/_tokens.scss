@@ -68,11 +68,16 @@
   --control-padding-x-sm: 12px;
   --control-radius: 10px;
   --control-font-size: 14px;
-  // A control must read as a control on every surface it can land on. Panel
-  // and muted backgrounds are the same colour as the old `--surface-input`,
-  // so a field on a muted panel disappeared; these two never match either.
-  --control-bg: #ffffff;
-  --control-border: #ccd4df;
+  // One fill for every control, so a select, a date picker and a plain input
+  // standing side by side look like one family. It is the input fill, which
+  // reads as a field on a panel or in a dialog — where most controls live.
+  //
+  // `--surface-muted` and the page background are that same colour in the
+  // light theme, so a control on one of those would vanish; a strip with that
+  // background flips `--control-bg` to `var(--surface-panel)` on itself and
+  // every control inside it inherits the contrasting fill.
+  --control-bg: var(--surface-input);
+  --control-border: var(--border-color);
 
   // Button secondary
   --btn-secondary-bg: #f3f4f6;
@@ -88,8 +93,6 @@
   --surface-input: #202d3c;
   --border-color: #2d3a49;
   --border-light: #243040;
-  --control-bg: #2a3b4f;
-  --control-border: #4a5f79;
   --icon-muted: #b4c3d6;
   --text-main: #edf2f7;
   --text-900: #edf2f7;

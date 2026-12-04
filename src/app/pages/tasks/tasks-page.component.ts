@@ -3,6 +3,8 @@ import { FormsModule } from '@angular/forms';
 import { AppShellComponent } from '../../shared/ui/app-shell/app-shell.component';
 import { KanbanBoardComponent } from '../../features/tasks/ui/kanban-board/kanban-board.component';
 import { TopbarComponent } from '../../shared/ui/topbar/topbar.component';
+import { matchesSearch, normalizeSearch } from '../../shared/data/search.util';
+import { SearchFieldComponent } from '../../shared/ui/search-field/search-field.component';
 import { TasksService } from '../../features/tasks/data/tasks.service';
 import { UserService } from '../../features/user/data/user.service';
 import { NotificationService } from '../../features/notifications/data/notification.service';
@@ -28,7 +30,7 @@ import {
     TasksFilterComponent, ConfirmDialogComponent, TaskCreatePanelComponent,
     BacklogViewComponent, BacklogPickerDialogComponent, CompletedTasksDialogComponent,
     ColumnCreateDialogComponent, TaskDetailDialogComponent, FormsModule,
-    ModalOverlayComponent,
+    ModalOverlayComponent, SearchFieldComponent,
   ],
   templateUrl: './tasks-page.component.html',
   styleUrl: './tasks-page.component.scss',
@@ -203,6 +205,8 @@ export class TasksPageComponent implements OnInit {
   }
 
   readonly selectedFilterId = signal('all');
+  /** Search box in the week bar — narrows the board below it. */
+  readonly searchTerm = signal('');
 
   readonly filteredColumns = computed(() => {
     const all = this.tasksService.columns();
@@ -212,6 +216,7 @@ export class TasksPageComponent implements OnInit {
     // weekly-board endpoint, so we join on the client.
     const backlog = this.tasksService.backlog();
     const backlogById = new Map(backlog.map(t => [t.id, t]));
+    const term = normalizeSearch(this.searchTerm());
 
     const enrich = (cards: TaskCardVm[]): TaskCardVm[] => cards.map(c => {
       if (c.estimateMinutes != null && c.loggedMinutes != null) return c;
@@ -224,17 +229,13 @@ export class TasksPageComponent implements OnInit {
       };
     });
 
-    if (filterId === 'all') {
-      return all.map(col => ({ ...col, cards: enrich(col.cards) }));
-    }
+    const keep = (card: TaskCardVm): boolean => {
+      if (filterId !== 'all' && !card.assigneeIds?.map(String).includes(filterId)) return false;
+      return matchesSearch(term, card.title);
+    };
 
     return all
-      .map(col => ({
-        ...col,
-        cards: enrich(col.cards.filter(
-          card => card.assigneeIds?.map(String).includes(filterId),
-        )),
-      }))
+      .map(col => ({ ...col, cards: enrich(col.cards.filter(keep)) }))
       .map(col => ({ ...col, totalCount: col.cards.length }));
   });
 

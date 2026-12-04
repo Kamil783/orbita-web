@@ -1,5 +1,5 @@
 <app-app-shell>
-  <app-topbar [title]="title" placeholder="Поиск..."></app-topbar>
+  <app-topbar [title]="title"></app-topbar>
 
   <main class="page">
     <div class="page__header">
@@ -40,16 +40,11 @@
 
     <!-- Toolbar -->
     <div class="toolbar">
-      <div class="toolbar__search">
-        <span class="material-symbols-outlined toolbar__search-icon">search</span>
-        <input
-          class="toolbar__search-input"
-          type="text"
-          [placeholder]="activeTab() === 'users' ? 'Найти пользователя...' : activeTab() === 'teams' ? 'Найти команду...' : 'Найти задачу...'"
-          [value]="searchQuery()"
-          (input)="onSearch($event)"
-        />
-      </div>
+      <app-search-field
+        class="toolbar__search"
+        [placeholder]="searchPlaceholder()"
+        [(value)]="searchQuery"
+      />
 
       @if (activeTab() === 'users') {
         <button class="toolbar__action-btn" type="button" (click)="openAddUser()">

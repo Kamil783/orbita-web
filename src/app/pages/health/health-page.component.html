@@ -1,5 +1,5 @@
 <app-app-shell>
-  <app-topbar [title]="title" placeholder="Поиск продуктов...">
+  <app-topbar [title]="title">
     <div topbar-left-extra class="date-nav">
       <button class="date-nav__btn" type="button" (click)="prevDay()">
         <span class="material-symbols-outlined">chevron_left</span>
@@ -136,6 +136,11 @@
     <section class="meals-section">
       <div class="section-header">
         <h3 class="section-header__title">Журнал питания</h3>
+        <app-search-field
+          class="section-header__search"
+          placeholder="Поиск продуктов..."
+          [(value)]="searchTerm"
+        />
       </div>
 
       <div class="meals-list">
@@ -185,6 +190,14 @@
               </div>
             }
           </div>
+        } @empty {
+          @if (searchTerm().trim()) {
+            <div class="meal-card">
+              <div class="meal-card__empty">
+                <p>Ничего не найдено по запросу «{{ searchTerm().trim() }}»</p>
+              </div>
+            </div>
+          }
         }
       </div>
     </section>

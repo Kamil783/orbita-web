@@ -1,6 +1,8 @@
 import { Component, computed, ElementRef, HostListener, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DatePickerComponent } from '../../../../shared/ui/date-picker/date-picker.component';
+import { matchesSearch, normalizeSearch } from '../../../../shared/data/search.util';
+import { SearchFieldComponent } from '../../../../shared/ui/search-field/search-field.component';
 import { SelectOption } from '../../../../shared/ui/select/select.component';
 import { AvatarPipe } from '../../../../shared/ui/avatar-pipe/avatar.pipe';
 import { User, UserService } from '../../../user/data/user.service';
@@ -13,7 +15,7 @@ type BacklogFilter = 'all' | 'week' | 'available';
 @Component({
   selector: 'app-backlog-view',
   standalone: true,
-  imports: [FormsModule, DatePickerComponent, AvatarPipe],
+  imports: [FormsModule, DatePickerComponent, AvatarPipe, SearchFieldComponent],
   templateUrl: './backlog-view.component.html',
   styleUrl: './backlog-view.component.scss',
 })
@@ -46,7 +48,8 @@ export class BacklogViewComponent {
   readonly activeTab = signal<'tasks' | 'archive'>('tasks');
   readonly filter = signal<BacklogFilter>('all');
   readonly assigneeFilter = signal<string>('all'); // 'all' or assignee id
-  readonly searchQuery = signal('');
+  /** Search box in this view's own toolbar, right above the rows it narrows. */
+  readonly search = signal('');
   readonly showAddForm = signal(false);
   readonly expandedWeekIds = signal<Set<string>>(new Set());
 
@@ -207,7 +210,7 @@ export class BacklogViewComponent {
     let tasks = this.tasksService.backlog();
     const f = this.filter();
     const af = this.assigneeFilter();
-    const q = this.searchQuery().toLowerCase().trim();
+    const q = normalizeSearch(this.search());
 
     // Exclude done tasks from the main list
     tasks = tasks.filter(t => !t.isCompleted);
@@ -224,7 +227,7 @@ export class BacklogViewComponent {
     }
 
     if (q) {
-      tasks = tasks.filter(t => t.title.toLowerCase().includes(q));
+      tasks = tasks.filter(t => matchesSearch(q, t.title, t.description));
     }
 
     // Sort by due date: closest first, tasks without date go to the end
@@ -246,10 +249,6 @@ export class BacklogViewComponent {
 
   setAssigneeFilter(id: string): void {
     this.assigneeFilter.set(id);
-  }
-
-  onSearch(event: Event): void {
-    this.searchQuery.set((event.target as HTMLInputElement).value);
   }
 
   priorityClass(priority: TaskPriority): string {

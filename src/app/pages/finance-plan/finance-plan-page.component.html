@@ -1,5 +1,5 @@
 <app-app-shell>
-  <app-topbar [title]="title" placeholder="Поиск покупок..."></app-topbar>
+  <app-topbar [title]="title"></app-topbar>
 
   <main class="page">
     <!-- Header: back link + month nav + add button -->
@@ -98,12 +98,18 @@
 
     <!-- Filters -->
     <div class="filters">
+      <app-search-field
+        class="filters__search"
+        placeholder="Поиск покупок..."
+        [(value)]="searchTerm"
+      />
+
       <div class="filters__group">
         <app-select
           [options]="directionFilterOptions"
           icon="swap_vert"
           placeholder="Доходы и расходы"
-          [ngModel]="directionFilter()"
+          [ngModel]="directionFilterValue()"
           (ngModelChange)="setDirectionFilter($event)"
         ></app-select>
 
@@ -111,7 +117,7 @@
           [options]="statusFilterOptions"
           icon="flag"
           placeholder="Все статусы"
-          [ngModel]="statusFilter()"
+          [ngModel]="statusFilterValue()"
           (ngModelChange)="setStatusFilter($event)"
         ></app-select>
 
@@ -145,15 +151,20 @@
       <div class="empty">
         <span class="material-symbols-outlined empty__icon">event_note</span>
         <h3 class="empty__title">
-          @if (hasActiveFilters()) { Нет покупок по выбранным фильтрам }
+          @if (searchTerm().trim()) { Ничего не найдено в этом месяце }
+          @else if (hasActiveFilters()) { Нет покупок по выбранным фильтрам }
           @else { В этом месяце ничего не запланировано }
         </h3>
         <p class="empty__msg">
-          Запланируйте, что нужно купить и когда — и каждый член команды увидит свою часть.
+          @if (searchTerm().trim()) {
+            По запросу «{{ searchTerm().trim() }}» в этом месяце ничего нет — поиск не выходит за пределы открытого месяца.
+          } @else {
+            Запланируйте, что нужно купить и когда — и каждый член команды увидит свою часть.
+          }
         </p>
         @if (hasActiveFilters()) {
           <button class="empty__cta" type="button" (click)="resetFilters()">
-            Сбросить фильтры
+            Сбросить фильтры и поиск
           </button>
         } @else {
           <button class="empty__cta" type="button" (click)="openCreate()">
@@ -661,7 +672,8 @@
           <app-select
             [options]="breakdownStatusOptions"
             icon="filter_list"
-            [ngModel]="breakdownStatus()"
+            placeholder="Все (план + купленные)"
+            [ngModel]="breakdownStatusValue()"
             (ngModelChange)="setBreakdownStatus($event)"
           ></app-select>
         </label>

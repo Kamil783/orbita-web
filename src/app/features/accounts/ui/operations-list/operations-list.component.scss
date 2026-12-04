@@ -46,6 +46,9 @@
   margin-bottom: 12px;
   border-radius: 12px;
   background: var(--surface-muted);
+  // This strip is the control fill's own colour, so the controls on it take
+  // the panel colour instead and keep reading as fields.
+  --control-bg: var(--surface-panel);
 }
 
 .ops-filters__field {

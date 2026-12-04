@@ -1,5 +1,5 @@
 <app-app-shell>
-  <app-topbar [title]="title" placeholder="Поиск событий...">
+  <app-topbar [title]="title">
     <!-- View mode toggle in topbar -->
     <div topbar-left-extra class="view-toggle">
       <button
@@ -39,6 +39,12 @@
         </div>
       </div>
       <div class="cal-header__nav">
+        <app-search-field
+          class="cal-header__search"
+          placeholder="Поиск событий..."
+          [(value)]="calendarService.searchTerm"
+        />
+
         <button class="cal-nav-btn" (click)="calendarService.goPrev()">
           <span class="material-symbols-outlined">chevron_left</span>
         </button>

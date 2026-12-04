@@ -1,5 +1,5 @@
 <app-app-shell>
-  <app-topbar [title]="title" placeholder="Поиск по счетам..."></app-topbar>
+  <app-topbar [title]="title"></app-topbar>
 
   <main class="page">
     <!-- Hero: aggregate balance in RUB -->
@@ -54,8 +54,17 @@
         </button>
       </div>
     } @else {
+      <div class="accounts-head">
+        <h2 class="accounts-head__title">Счета</h2>
+        <app-search-field
+          class="accounts-head__search"
+          placeholder="Поиск по счетам..."
+          [(value)]="searchTerm"
+        />
+      </div>
+
       <div class="accounts">
-        @for (r of rows(); track r.id) {
+        @for (r of visibleRows(); track r.id) {
           <article
             class="account"
             [class.account--excluded]="!r.includeInTotal"
@@ -157,6 +166,12 @@
               </footer>
             }
           </article>
+        } @empty {
+          <div class="empty empty--inline">
+            <span class="material-symbols-outlined empty__icon">search_off</span>
+            <h3>Ничего не найдено</h3>
+            <p>Ни один счёт не подходит под «{{ searchTerm().trim() }}».</p>
+          </div>
         }
       </div>
 

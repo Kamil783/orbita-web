@@ -443,6 +443,11 @@
   flex-wrap: wrap;
 }
 
+.backlog__search {
+  width: 240px;
+  flex: 0 0 240px;
+}
+
 .backlog__filter-sep {
   width: 1px;
   height: 20px;
@@ -502,37 +507,6 @@
   display: grid;
   place-items: center;
   flex-shrink: 0;
-}
-
-.backlog__search {
-  position: relative;
-  width: 240px;
-  flex-shrink: 0;
-}
-
-.backlog__search-icon {
-  position: absolute;
-  left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 18px;
-  color: var(--text-400);
-  pointer-events: none;
-}
-
-.backlog__search-input {
-  width: 100%;
-  padding: 8px 12px 8px 36px;
-  font-size: 13px;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--surface-panel);
-  color: var(--text-main);
-  outline: none;
-  transition: border-color 0.15s ease;
-
-  &::placeholder { color: var(--text-400); }
-  &:focus { border-color: var(--color-primary); }
 }
 
 /* ── Add form ── */
@@ -1281,6 +1255,7 @@ app-date-picker {
 
   .backlog__search {
     width: 100%;
+    flex-basis: 100%;
   }
 
   /* Строки задач */

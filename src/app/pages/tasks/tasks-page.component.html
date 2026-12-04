@@ -1,5 +1,5 @@
 <app-app-shell>
-  <app-topbar [title]="title" placeholder="Поиск...">
+  <app-topbar [title]="title">
     <!-- Tab toggle -->
     <div topbar-left-extra class="tab-toggle">
       <button
@@ -33,6 +33,12 @@
         </div>
 
         <div class="week-bar__actions">
+          <app-search-field
+            class="week-bar__search"
+            placeholder="Поиск задач..."
+            [(value)]="searchTerm"
+          />
+
           <div class="recurring-wrap" #recurringWrap>
             <button
               class="week-bar__btn"

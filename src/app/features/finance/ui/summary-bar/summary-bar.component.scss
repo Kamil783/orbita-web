@@ -53,8 +53,7 @@
   color: var(--text-900);
 }
 
-// Also used on its own for the line explaining what the figure above covers,
-// hence the muted default; the limit gauge adds `--up` / `--down`.
+// Monthly-limit status.
 .summary-bar__trend {
   display: inline-flex;
   align-items: center;
@@ -156,8 +155,3 @@
     font-size: 24px;
   }
 }
-
-.balance-history-link { align-self: flex-start; background: none; border: 0; padding: 0; color: var(--color-primary); font: inherit; font-size: 13px; cursor: pointer; }
-.balance-history-entry { border-bottom: 1px solid var(--border-color); padding: 12px 0; }
-.balance-history-entry__head { display: flex; justify-content: space-between; gap: 12px; width: 100%; border: 0; padding: 8px 0; text-align: left; background: transparent; color: var(--text-900); font: inherit; cursor: pointer; }
-.balance-history-account { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; padding: 8px 0; color: var(--text-600); font-size: 13px; }
