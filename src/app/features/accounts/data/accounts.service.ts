@@ -57,6 +57,13 @@ export class AccountsService {
   /** The caller's default account — the one preselected when posting money. */
   readonly defaultAccount = signal<Account | null>(null);
 
+  /**
+   * The whole ledger, unfiltered. The finance page's charts and wallet tabs
+   * slice it client-side, the way they did before the ledger merge; the
+   * accounts page uses the paged and aggregated endpoints instead.
+   */
+  readonly transactions = signal<AccountTransaction[]>([]);
+
   /** View preference: whether archived accounts are listed. Not server state. */
   readonly includeArchived = signal(false);
 
@@ -95,6 +102,21 @@ export class AccountsService {
     });
   }
 
+  /**
+   * Opt in to keeping the whole ledger in `transactions`: every `refresh()`
+   * from now on reloads it. Pages that never call this pay nothing.
+   */
+  trackLedger(): void {
+    this.tracksLedger = true;
+  }
+
+  private tracksLedger = false;
+
+  private loadTransactions(): void {
+    this.http.get<AccountTransaction[]>(`${this.apiUrl}/api/Accounts/transactions`)
+      .subscribe(list => this.transactions.set(list));
+  }
+
   loadTotal(): void {
     this.http.get<AccountsTotal>(`${this.apiUrl}/api/Accounts/total`)
       .subscribe(total => this.total.set(total));
@@ -109,6 +131,7 @@ export class AccountsService {
   refresh(): void {
     this.loadAccounts();
     this.loadTotal();
+    if (this.tracksLedger) this.loadTransactions();
   }
 
   setIncludeArchived(include: boolean): void {

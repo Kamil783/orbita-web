@@ -205,12 +205,23 @@
   &:focus-visible { opacity: 1; }
 }
 
-.op__locked {
+// Two buttons wide whatever the row holds, so a locked row's amount lines up
+// with an editable one's and its lock sits where the edit button would.
+.op__actions {
   flex: 0 0 auto;
+  display: flex;
+  gap: 12px;
+  min-width: 76px;
+}
+
+.op__locked {
   width: 32px;
-  font-size: 16px;
+  height: 32px;
+  display: grid;
+  place-items: center;
   color: var(--text-400);
-  text-align: center;
+
+  .material-symbols-outlined { font-size: 18px; }
 }
 
 // ─── Pager ───

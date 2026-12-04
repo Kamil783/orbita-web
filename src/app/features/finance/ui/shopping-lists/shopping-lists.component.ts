@@ -1,17 +1,19 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CdkDropList, CdkDrag, CdkDragHandle, CdkDragDrop, moveItemInArray } from '@angular/cdk/drag-drop';
 import { FinanceService } from '../../data/finance.service';
-import { ShoppingList, ShoppingListItem, ShoppingListType } from '../../models/finance.models';
+import { ShoppingList, ShoppingListItem } from '../../models/finance.models';
 import { NotificationService } from '../../../notifications/data/notification.service';
 import { UserService } from '../../../user/data/user.service';
 import { formatKopecks, parsePositiveKopecks } from '../../../money/data/money.util';
 import { ModalOverlayComponent } from '../../../../shared/ui/modal-overlay/modal-overlay.component';
 
-type ListFilter = 'all' | ShoppingListType;
+import { AccountsService } from '../../../accounts/data/accounts.service';
+import { AuthService } from '../../../auth/data/auth.service';
+import { SelectComponent, SelectOption } from '../../../../shared/ui/select/select.component';
 
 /**
- * Shopping lists column: the card list with its wallet tabs, plus the detail,
+ * Shopping lists column: independent author/source filters, plus the detail,
  * add-item, edit and delete dialogs.
  *
  * Creating a list is NOT here — the page's "Новая цель" dialog doubles as the
@@ -20,30 +22,55 @@ type ListFilter = 'all' | ShoppingListType;
 @Component({
   selector: 'app-shopping-lists',
   standalone: true,
-  imports: [FormsModule, ModalOverlayComponent, CdkDropList, CdkDrag, CdkDragHandle],
+  imports: [FormsModule, ModalOverlayComponent, CdkDropList, CdkDrag, CdkDragHandle, SelectComponent],
   templateUrl: './shopping-lists.component.html',
   styleUrl: './shopping-lists.component.scss',
 })
 export class ShoppingListsComponent {
   private readonly financeService = inject(FinanceService);
+  private readonly accounts = inject(AccountsService);
+  private readonly auth = inject(AuthService);
   private readonly notifications = inject(NotificationService);
   private readonly userService = inject(UserService);
 
-  readonly isSolo = this.userService.isSolo;
   readonly lists = this.financeService.shoppingLists;
+  /** A solo user is the only possible author, so that filter stays hidden. */
+  readonly isSolo = this.userService.isSolo;
+  readonly sourceFilter = signal('');
+  readonly authorFilter = signal('');
+  /** Filters live inside the card, behind this toggle, so the card's top edge
+   * stays level with the operations card standing next to it. */
+  readonly showFilters = signal(false);
+  readonly hasActiveFilters = computed(() => !!this.sourceFilter() || !!this.authorFilter());
 
-  readonly filter = signal<ListFilter>('personal');
+  resetFilters(): void {
+    this.sourceFilter.set('');
+    this.authorFilter.set('');
+  }
 
-  /** A one-person team has no team lists — fall back to "все". */
-  private readonly soloFilterGuard = effect(() => {
-    if (this.isSolo() && this.filter() === 'team') this.filter.set('all');
+  readonly authorOptions = computed<SelectOption[]>(() => this.userService.members().map(m => ({ value: m.id, label: m.name })));
+  readonly sourceOptions = computed<SelectOption[]>(() => [
+    ...[...this.accounts.byId().values()].filter(a => a.currencyCode === 'RUB')
+      .map(a => ({ value: a.id, label: a.name })),
+    { value: 'none', label: 'Без счёта' },
+  ]);
+  readonly editSourceOptions = computed<SelectOption[]>(() => {
+    const options = this.accounts.postable().filter(a => a.currencyCode === 'RUB'
+      && (a.scope === 'shared' || a.ownerUserId === this.auth.userId()))
+      .map(a => ({ value: a.id, label: a.name }));
+    const current = this.lists().find(l => l.id === this.editId())?.accountId;
+    if (current && !options.some(o => o.value === current)) {
+      const account = this.accounts.byId().get(current);
+      options.push({ value: current, label: account?.name ?? 'Текущий счёт' });
+    }
+    return [...options, { value: 'none', label: 'Без счёта' }];
   });
 
   readonly filteredLists = computed(() => {
-    const filter = this.filter();
-    const all = filter === 'all'
-      ? this.lists()
-      : this.lists().filter(l => l.listType === filter);
+    const source = this.sourceFilter();
+    const author = this.authorFilter();
+    const all = this.lists().filter(list => (!source || (source === 'none' ? list.accountId === null : list.accountId === source))
+      && (!author || list.creatorId === author));
 
     // Pinned first, then newest.
     return [...all].sort((a, b) => {
@@ -80,18 +107,18 @@ export class ShoppingListsComponent {
     return Math.min(100, Math.round((this.boughtTotal(list) / total) * 100));
   }
 
-  sourceLabel(type: ShoppingListType): string {
-    switch (type) {
-      case 'shared': return 'Общий';
-      case 'team':   return 'Командный';
-      default:       return 'Личный';
-    }
+  sourceLabel(list: ShoppingList): string {
+    return list.accountId ? this.accounts.byId().get(list.accountId)?.name ?? 'Счёт недоступен' : 'Без счёта';
+  }
+
+  authorLabel(list: ShoppingList): string {
+    return this.userService.membersMap().get(list.creatorId)?.name ?? 'Участник команды';
   }
 
   // ─── Card actions ───
 
   togglePin(list: ShoppingList): void {
-    this.financeService.updateShoppingList(list.id, { pinned: !list.pinned });
+    this.financeService.updateShoppingList(list.id, { pinned: !list.pinned }, undefined, message => this.toast('Не удалось закрепить список', message));
   }
 
   // ─── Detail dialog ───
@@ -109,7 +136,7 @@ export class ShoppingListsComponent {
   }
 
   toggleItem(listId: string, itemId: string): void {
-    this.financeService.toggleShoppingListItem(listId, itemId);
+    this.financeService.toggleShoppingListItem(listId, itemId, message => this.toast('Не удалось изменить оплату', message));
   }
 
   removeItem(listId: string, itemId: string): void {
@@ -187,23 +214,32 @@ export class ShoppingListsComponent {
   // ─── Edit list dialog ───
 
   readonly showEditDialog = signal(false);
-  editId = '';
+  readonly editId = signal('');
   editName = '';
-  editType: ShoppingListType = 'personal';
+  editAccountId = 'none';
+  readonly editPending = signal(false);
+  readonly editError = signal('');
 
   openEdit(list: ShoppingList): void {
-    this.editId = list.id;
+    this.editId.set(list.id);
     this.editName = list.name;
-    this.editType = list.listType;
+    this.editAccountId = list.accountId ?? 'none';
+    this.editPending.set(false); this.editError.set('');
     this.showEditDialog.set(true);
   }
 
+  closeEdit(): void { if (!this.editPending()) this.showEditDialog.set(false); }
+
   saveEdit(): void {
+    if (this.editPending()) return;
     const name = this.editName.trim();
-    if (!name) return;
-    this.financeService.updateShoppingList(this.editId, { name, listType: this.editType });
-    this.toast('План обновлён', name);
-    this.showEditDialog.set(false);
+    if (!name) { this.editError.set('Введите название списка.'); return; }
+    if (!this.editSourceOptions().some(o => o.value === this.editAccountId)) { this.editError.set('Выберите счёт или вариант «Без счёта».'); return; }
+    this.editPending.set(true); this.editError.set('');
+    this.financeService.updateShoppingList(this.editId(),
+      { name, accountId: this.editAccountId === 'none' ? null : this.editAccountId },
+      () => { this.editPending.set(false); this.toast('План обновлён', name); this.showEditDialog.set(false); },
+      message => { this.editPending.set(false); this.editError.set(message); });
   }
 
   // ─── Delete list dialog ───

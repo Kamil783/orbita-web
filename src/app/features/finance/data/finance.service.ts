@@ -175,38 +175,24 @@ export class FinanceService {
       });
   }
 
-  /**
-   * Create a shopping list. `fromBalance` chooses the wallet:
-   *   `false` → personal список,
-   *   `true`  → shared список.
-   * The server is responsible for mapping the boolean to `listType`
-   * ('personal' / 'shared'). Team lists are managed elsewhere and are not
-   * created via this method.
-   */
-  createShoppingList(name: string, fromBalance: boolean): void {
-    this.http.post<ShoppingList>(
-      `${this.apiUrl}/api/Finance/shopping-lists`,
-      { name, fromBalance } as CreateShoppingListDto,
-    ).subscribe(created => {
-      this.shoppingLists.update(lists => [...lists, created]);
-    });
+  createShoppingList(name: string, accountId: string | null,
+    onSuccess?: (created: ShoppingList) => void, onError?: (message: string) => void): void {
+    this.http.post<ShoppingList>(`${this.apiUrl}/api/Finance/shopping-lists`, { name, accountId } as CreateShoppingListDto)
+      .subscribe({
+        next: created => { this.shoppingLists.update(lists => [...lists, created]); onSuccess?.(created); },
+        error: err => onError?.(err.error?.detail ?? 'Не удалось создать список покупок.'),
+      });
   }
 
-  updateShoppingList(id: string, dto: UpdateShoppingListDto): void {
-    const backup = this.shoppingLists();
-
-    this.shoppingLists.update(lists =>
-      lists.map(l => l.id === id ? { ...l, ...dto } : l),
-    );
-
+  updateShoppingList(id: string, dto: UpdateShoppingListDto,
+    onSuccess?: (updated: ShoppingList) => void, onError?: (message: string) => void): void {
     this.http.patch<ShoppingList>(`${this.apiUrl}/api/Finance/shopping-lists/${id}`, dto)
       .subscribe({
         next: updated => {
           this.shoppingLists.update(lists => lists.map(l => l.id === id ? updated : l));
+          onSuccess?.(updated);
         },
-        error: () => {
-          this.shoppingLists.set(backup);
-        },
+        error: err => onError?.(err.error?.detail ?? 'Не удалось изменить список покупок.'),
       });
   }
 
@@ -304,7 +290,7 @@ export class FinanceService {
       });
   }
 
-  toggleShoppingListItem(listId: string, itemId: string): void {
+  toggleShoppingListItem(listId: string, itemId: string, onError?: (message: string) => void): void {
     const list = this.shoppingLists().find(l => l.id === listId);
     const item = list?.items.find(i => i.id === itemId);
     if (!item) return;
@@ -330,7 +316,8 @@ export class FinanceService {
         );
         this.refreshLedger();
       },
-      error: () => {
+      error: err => {
+        onError?.(err.error?.detail ?? 'Не удалось изменить оплату покупки.');
         // Rollback
         this.shoppingLists.update(lists =>
           lists.map(l => l.id === listId

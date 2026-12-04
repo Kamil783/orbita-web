@@ -38,8 +38,6 @@ export interface UpdateRecurringPaymentDto {
 
 // ─── Shopping list ───
 
-export type ShoppingListType = 'personal' | 'shared' | 'team';
-
 export interface ShoppingListItem {
   id: string;
   name: string;
@@ -53,7 +51,9 @@ export interface ShoppingList {
   name: string;
   items: ShoppingListItem[];
   createdAt: number;     // ms since epoch
-  listType: ShoppingListType;
+  creatorId: string;
+  /** Planned RUB source for future purchases; null means no tracked account. */
+  accountId: string | null;
   pinned: boolean;       // pinned lists are always shown on top
 }
 
@@ -156,14 +156,7 @@ export interface WithdrawSavingsGoalDto {
 
 export interface CreateShoppingListDto {
   name: string;
-  /**
-   * Wallet source for the list, analogous to a transaction.
-   *   `false` → personal список,
-   *   `true`  → shared (общий) список.
-   * Team-type lists are created via a separate workspace flow, not from this DTO.
-   * The server is responsible for mapping `fromBalance` → `listType`.
-   */
-  fromBalance: boolean;
+  accountId: string | null;
 }
 
 export interface CreateShoppingListItemDto {
@@ -179,7 +172,8 @@ export interface UpdateShoppingListItemDto {
 export interface UpdateShoppingListDto {
   name?: string;
   pinned?: boolean;
-  listType?: ShoppingListType;
+  /** Omitted keeps the source; null selects no account. */
+  accountId?: string | null;
 }
 
 export interface ReorderShoppingListItemsDto {

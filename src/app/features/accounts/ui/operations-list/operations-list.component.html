@@ -116,23 +116,25 @@
             {{ t.formattedAmount }}
           </span>
 
-          @if (t.isEditable) {
-            <button class="iconbtn" type="button" title="Изменить операцию" (click)="editing.set(t.transaction)">
-              <span class="material-symbols-outlined">edit</span>
-            </button>
-            <button
-              class="iconbtn iconbtn--danger op__delete"
-              type="button"
-              title="Удалить операцию"
-              (click)="openDelete(t)"
-            >
-              <span class="material-symbols-outlined">delete</span>
-            </button>
-          } @else {
-            <span class="op__locked material-symbols-outlined" title="Изменение этой операции недоступно">
-              lock
-            </span>
-          }
+          <div class="op__actions">
+            @if (t.isEditable) {
+              <button class="iconbtn" type="button" title="Изменить операцию" (click)="editing.set(t.transaction)">
+                <span class="material-symbols-outlined">edit</span>
+              </button>
+              <button
+                class="iconbtn iconbtn--danger op__delete"
+                type="button"
+                title="Удалить операцию"
+                (click)="openDelete(t)"
+              >
+                <span class="material-symbols-outlined">delete</span>
+              </button>
+            } @else {
+              <span class="op__locked" title="Изменение этой операции недоступно">
+                <span class="material-symbols-outlined">lock</span>
+              </span>
+            }
+          </div>
         </li>
       }
     </ul>

@@ -5,20 +5,53 @@
     </div>
 
     <div class="shopping-lists-card">
+      <!-- Same card toolbar as the operations list, so both columns line up. -->
       <div class="tx-tabs">
-        <button class="tx-tabs__btn" [class.tx-tabs__btn--active]="filter() === 'personal'" type="button" (click)="filter.set('personal')">
-          <span class="material-symbols-outlined tx-tabs__icon">person</span> Личные
+        <button
+          class="tx-tabs__btn tx-tabs__btn--icon"
+          [class.tx-tabs__btn--active]="showFilters() || hasActiveFilters()"
+          type="button"
+          title="Фильтры"
+          (click)="showFilters.set(!showFilters())"
+        >
+          <span class="material-symbols-outlined tx-tabs__icon">filter_list</span>
+          @if (hasActiveFilters()) {
+            <span class="tx-tabs__dot"></span>
+          }
         </button>
-        <button class="tx-tabs__btn" [class.tx-tabs__btn--active]="filter() === 'shared'" type="button" (click)="filter.set('shared')">
-          <span class="material-symbols-outlined tx-tabs__icon">group</span> Общие
-        </button>
-        @if (!isSolo()) {
-          <button class="tx-tabs__btn" [class.tx-tabs__btn--active]="filter() === 'team'" type="button" (click)="filter.set('team')">
-            <span class="material-symbols-outlined tx-tabs__icon">groups</span> Командные
-          </button>
-        }
-        <button class="tx-tabs__btn" [class.tx-tabs__btn--active]="filter() === 'all'" type="button" (click)="filter.set('all')">Все</button>
       </div>
+
+      @if (showFilters()) {
+        <div class="shopping-filters">
+          <label class="shopping-filters__field">
+            <span class="shopping-filters__label">Счёт оплаты</span>
+            <app-select
+              icon="account_balance_wallet"
+              [options]="sourceOptions()"
+              [ngModel]="sourceFilter()"
+              (ngModelChange)="sourceFilter.set($event)"
+              placeholder="Все источники"
+            />
+          </label>
+          @if (!isSolo()) {
+            <label class="shopping-filters__field">
+              <span class="shopping-filters__label">Автор</span>
+              <app-select
+                icon="person"
+                [options]="authorOptions()"
+                [ngModel]="authorFilter()"
+                (ngModelChange)="authorFilter.set($event)"
+                placeholder="Все авторы"
+              />
+            </label>
+          }
+          @if (hasActiveFilters()) {
+            <button class="shopping-filters__clear" type="button" (click)="resetFilters()">
+              <span class="material-symbols-outlined">close</span> Сбросить
+            </button>
+          }
+        </div>
+      }
 
       <div class="shopping-lists-card__list">
         @for (list of filteredLists(); track list.id) {
@@ -34,15 +67,9 @@
                   @if (total(list) > 0) {
                     &middot; {{ formatRub(total(list)) }}
                   }
-                  @if (filter() === 'all') {
-                    &middot;
-                    <span
-                      class="sl-card__source"
-                      [class.sl-card__source--shared]="list.listType === 'shared'"
-                      [class.sl-card__source--team]="list.listType === 'team'"
-                    >
-                      {{ sourceLabel(list.listType) }}
-                    </span>
+                  &middot; {{ sourceLabel(list) }}
+                  @if (!isSolo()) {
+                    &middot; Автор: {{ authorLabel(list) }}
                   }
                 </p>
               </div>
@@ -96,12 +123,17 @@
     </div>
     <h3 class="dialog__title">{{ detailList()?.name }}</h3>
     @if (detailList(); as list) {
-      <p class="dialog__desc">
-        {{ boughtCount(list) }} из {{ list.items.length }} куплено
-        @if (total(list) > 0) {
-          &middot; Итого: {{ formatRub(total(list)) }}
-        }
-      </p>
+      <div class="shopping-detail__summary">
+        <p class="shopping-detail__counts">
+          {{ boughtCount(list) }} из {{ list.items.length }} куплено
+          @if (total(list) > 0) {
+            &middot; Итого: {{ formatRub(total(list)) }}
+          }
+        </p>
+        <p class="shopping-detail__source">
+          Для новых покупок: {{ sourceLabel(list) }}. Оплаченные позиции сохраняют фактический источник.
+        </p>
+      </div>
 
       <div
         class="shopping-detail__items"
@@ -242,12 +274,12 @@
 
 <!-- ═══ Dialog: Редактировать план покупок ═══ -->
 @if (showEditDialog()) {
-  <app-modal-overlay (close)="showEditDialog.set(false)">
+  <app-modal-overlay (close)="closeEdit()">
     <div class="dialog__icon-circle dialog__icon-circle--accent">
       <span class="material-symbols-outlined">edit</span>
     </div>
     <h3 class="dialog__title">Редактировать план</h3>
-    <p class="dialog__desc">Измените название и тип плана покупок</p>
+    <p class="dialog__desc">Измените название и счёт для будущих покупок</p>
 
     <div class="dialog__fields">
       <div class="field">
@@ -261,28 +293,23 @@
         />
       </div>
       <div class="field">
-        <label class="field__label">Тип списка</label>
-        <div class="type-toggle">
-          <button class="type-toggle__btn" [class.type-toggle__btn--active-income]="editType === 'personal'" type="button" (click)="editType = 'personal'">
-            <span class="material-symbols-outlined">person</span> Личный
-          </button>
-          <button class="type-toggle__btn" [class.type-toggle__btn--active-expense]="editType === 'shared'" type="button" (click)="editType = 'shared'">
-            <span class="material-symbols-outlined">group</span> Общий
-          </button>
-          @if (!isSolo()) {
-            <button class="type-toggle__btn" [class.type-toggle__btn--active-expense]="editType === 'team'" type="button" (click)="editType = 'team'">
-              <span class="material-symbols-outlined">groups</span> Командный
-            </button>
-          }
-        </div>
+        <label class="field__label">Счёт для новых покупок</label>
+        <app-select icon="account_balance_wallet" [options]="editSourceOptions()" [(ngModel)]="editAccountId" placeholder="Выберите счёт" />
+        <p class="field__note">Цены указаны в рублях. Смена счёта не переносит существующие оплаты.</p>
       </div>
+      @if (editError()) {
+        <p class="dialog__error" role="alert">
+          <span class="material-symbols-outlined">error</span>
+          {{ editError() }}
+        </p>
+      }
     </div>
 
     <div class="dialog__actions">
-      <button class="dialog__btn dialog__btn--secondary" type="button" (click)="showEditDialog.set(false)">
+      <button class="dialog__btn dialog__btn--secondary" type="button" (click)="closeEdit()">
         Отмена
       </button>
-      <button class="dialog__btn dialog__btn--primary" type="button" (click)="saveEdit()">
+      <button class="dialog__btn dialog__btn--primary" type="button" [disabled]="editPending()" (click)="saveEdit()">
         Сохранить
       </button>
     </div>

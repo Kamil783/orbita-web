@@ -126,6 +126,11 @@
     background: var(--surface-muted);
   }
 
+  // "No value" — muted, so the real options stay the emphasis.
+  &--empty:not(.sel__option--selected) {
+    color: var(--text-500);
+  }
+
   &--selected {
     background: var(--color-primary);
     color: #ffffff;

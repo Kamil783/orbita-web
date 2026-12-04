@@ -76,6 +76,23 @@
   }
 }
 
+// The month's spending broken down by wallet.
+.summary-bar__split {
+  display: flex; flex-wrap: wrap; gap: 16px; margin-top: 2px;
+}
+
+.summary-bar__split-item {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 13px; font-weight: 600; color: var(--text-500);
+}
+
+.summary-bar__split-icon {
+  font-size: 16px;
+  &--personal { color: var(--color-primary); }
+  &--shared { color: #8b5cf6; }
+  &--team { color: #0891b2; }
+}
+
 // What the figure above leaves out: accounts or operations with no rate.
 .summary-bar__caveat {
   display: inline-flex;

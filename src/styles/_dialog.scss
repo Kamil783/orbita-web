@@ -173,14 +173,6 @@
   }
 }
 
-// Date-picker inside dialogs uses --surface-panel by default, which matches
-// the dialog body — visually blends in. Align with other inputs.
-// Bump specificity above component-scoped `.dp__input { background: var(--surface-panel); }`
-// (component styles ship later in the cascade than global, so equal specificity loses).
-.dialog app-date-picker .dp__input {
-  background: var(--surface-input);
-}
-
 // ─── Icon grid ───
 .icon-grid {
   display: grid;
