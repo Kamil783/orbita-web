@@ -89,15 +89,6 @@
   line-height: 1.5;
 }
 
-.field__checkbox {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 14px;
-  color: var(--text-main);
-  cursor: pointer;
-}
-
 /* ── Делаем "Описание" растягивающимся ── */
 .field--grow {
   flex: 1 1 auto;

@@ -31,13 +31,32 @@ export class KanbanColumnComponent {
   readonly headerAction = output<ColumnHeaderAction>();
   readonly cardClick = output<TaskCardVm>();
 
+  /**
+   * Describes the drop by the card it landed next to, not by its index.
+   *
+   * `column()` here is the drop target, and its cards are only the ones that
+   * passed the board's filters — so `currentIndex` counts visible cards and
+   * would land the card somewhere else entirely in the full team column. A
+   * neighbouring card means the same thing in both lists.
+   */
   onDrop(event: CdkDragDrop<string, string, string>): void {
+    const taskId = event.item.data;
+    const toColumnId = event.container.data;
+
+    // The order the user ends up seeing: the target column without the
+    // dragged card, which is where the drag library's index points.
+    const neighbours = this.column().cards
+      .map(c => c.id)
+      .filter(id => id !== taskId);
+
+    const after = neighbours[event.currentIndex - 1];
+    const before = after ? undefined : neighbours[event.currentIndex];
+
     this.taskDrop.emit({
-      taskId: event.item.data,
+      taskId,
       fromColumnId: event.previousContainer.data,
-      toColumnId: event.container.data,
-      fromIndex: event.previousIndex,
-      toIndex: event.currentIndex,
+      toColumnId,
+      ...(after ? { afterTaskId: after } : before ? { beforeTaskId: before } : {}),
     });
   }
 

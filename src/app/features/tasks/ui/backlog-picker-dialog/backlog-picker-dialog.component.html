@@ -24,8 +24,13 @@
           <span class="pick-row__priority" [class]="priorityClass(task.priority)"></span>
           <span class="pick-row__title">{{ task.title }}</span>
         </div>
-        <button class="pick-row__add" type="button" (click)="addTask(task)">
-          <span class="material-symbols-outlined">add</span>
+        <button
+          class="pick-row__add"
+          type="button"
+          [disabled]="isAdding(task.id)"
+          (click)="addTask(task)"
+        >
+          <span class="material-symbols-outlined">{{ isAdding(task.id) ? 'hourglass_empty' : 'add' }}</span>
         </button>
       </div>
     } @empty {

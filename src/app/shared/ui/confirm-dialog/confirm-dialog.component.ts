@@ -15,6 +15,8 @@ export class ConfirmDialogComponent {
   readonly cancelText = input('Отмена');
   readonly confirmText = input('Удалить');
   readonly danger = input(true);
+  /** While the action is in flight: the dialog stays, both buttons are dead. */
+  readonly pending = input(false);
 
   readonly confirm = output<void>();
   readonly cancel = output<void>();

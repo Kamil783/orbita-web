@@ -1,4 +1,4 @@
-<app-modal-overlay mode="panel" (close)="cancel.emit()">
+<app-modal-overlay mode="panel" (close)="pending() ? null : cancel.emit()">
     <header class="panel__header">
       <h3 class="panel__title">Новая задача</h3>
       <button class="panel__close" type="button" (click)="onCancel()">
@@ -106,6 +106,21 @@
         </label>
       </div>
 
+      <div class="field">
+        <label class="field__checkbox">
+          <input
+            type="checkbox"
+            [checked]="isRoutine"
+            (change)="isRoutine = $any($event.target).checked"
+          />
+          <span>Рутинная задача</span>
+        </label>
+        <p class="field__note">
+          При закрытии недели задача уйдёт в архив, а в бэклоге появится её новый
+          экземпляр. Повторится только то, что стояло на доске.
+        </p>
+      </div>
+
       <!-- ВАЖНО: добавили field--grow, чтобы "Описание" заполняло низ -->
       <div class="field field--grow">
         <label class="field__label">Описание</label>
@@ -119,7 +134,9 @@
     </div>
 
     <footer class="panel__footer">
-      <button class="btn btn--primary" type="button" (click)="onSave()">Сохранить</button>
-      <button class="btn btn--secondary" type="button" (click)="onCancel()">Отмена</button>
+      <button class="btn btn--primary" type="button" [disabled]="pending()" (click)="onSave()">
+        {{ pending() ? 'Сохраняем…' : 'Сохранить' }}
+      </button>
+      <button class="btn btn--secondary" type="button" [disabled]="pending()" (click)="onCancel()">Отмена</button>
     </footer>
 </app-modal-overlay>

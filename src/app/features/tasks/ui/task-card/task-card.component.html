@@ -10,6 +10,12 @@
       <span class="material-symbols-outlined badge__icon">{{ priorityIcon }}</span>
     </span>
 
+    @if (task().isRoutine) {
+      <span class="routine" title="Повторится после закрытия недели">
+        <span class="material-symbols-outlined">event_repeat</span>
+      </span>
+    }
+
     <div class="menu-anchor">
       <button
         class="more"
@@ -48,8 +54,8 @@
           <div class="dropdown__divider"></div>
 
           <button class="dropdown__item dropdown__item--danger" (click)="onDelete($event)">
-            <span class="material-symbols-outlined">delete</span>
-            Удалить
+            <span class="material-symbols-outlined">remove_circle_outline</span>
+            Убрать с доски
           </button>
         </div>
       }

@@ -27,6 +27,9 @@ export class TaskCreatePanelComponent {
 
   readonly assignees = input<User[]>([]);
 
+  /** While the task is being saved — the panel stays open until it lands. */
+  readonly pending = input(false);
+
   readonly save = output<TaskCreatePayload>();
   readonly cancel = output<void>();
 
@@ -37,6 +40,7 @@ export class TaskCreatePanelComponent {
   description = '';
   trackProgress = false;
   estimate = '';
+  isRoutine = false;
 
   readonly assigneeDropdownOpen = signal(false);
 
@@ -110,6 +114,7 @@ export class TaskCreatePanelComponent {
       description: this.description.trim(),
       trackProgress: this.trackProgress,
       estimateMinutes: this.parseEstimate(this.estimate),
+      isRoutine: this.isRoutine,
     });
   }
 

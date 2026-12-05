@@ -145,6 +145,24 @@
   margin-bottom: 6px;
 }
 
+// A checkbox and its caption on one line. Global because it is used by more
+// than one dialog, and a component's own SCSS cannot reach another component.
+.field__checkbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text-main);
+  cursor: pointer;
+
+  input[type='checkbox'] {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+    accent-color: var(--color-primary);
+  }
+}
+
 // Explains what the chosen value will do; sits under the control it belongs to.
 .field__note {
   margin: 8px 0 0;

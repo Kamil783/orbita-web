@@ -1,4 +1,4 @@
-import { Component, output, signal } from '@angular/core';
+import { Component, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ModalOverlayComponent } from '../../../../shared/ui/modal-overlay/modal-overlay.component';
 
@@ -10,6 +10,9 @@ import { ModalOverlayComponent } from '../../../../shared/ui/modal-overlay/modal
   styleUrl: './column-create-dialog.component.scss',
 })
 export class ColumnCreateDialogComponent {
+  /** While the column is being created on the server. */
+  readonly pending = input(false);
+
   readonly save = output<string>();
   readonly cancel = output<void>();
 

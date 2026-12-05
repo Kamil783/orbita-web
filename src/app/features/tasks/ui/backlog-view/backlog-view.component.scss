@@ -863,6 +863,19 @@ app-date-picker {
   }
 }
 
+.add-form__checkbox-icon {
+  font-size: 16px;
+  color: var(--color-primary);
+}
+
+// Says what the checkbox above will cause, where the cause is not obvious.
+.add-form__note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-500);
+}
+
 /* ── Task list ── */
 .backlog__list {
   flex: 1;
@@ -981,6 +994,22 @@ app-date-picker {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+// A repeating task looks like any other until the week closes, so it says so.
+.task-row__routine {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: var(--surface-muted);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-primary);
+
+  .material-symbols-outlined { font-size: 14px; }
 }
 
 .task-row__right {
@@ -1178,7 +1207,41 @@ app-date-picker {
 }
 
 .week-card__task-title {
+  flex: 1;
   color: var(--text-main);
+}
+
+// Finished work sits quieter than work that was carried over: the archive is
+// read to find what did not get done.
+.week-card__task--done .week-card__task-title {
+  color: var(--text-500);
+}
+
+.week-card__task-state {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+.week-card__task--done .week-card__task-state {
+  color: var(--text-400);
+}
+
+// Weeks closed before the server started freezing task state.
+.week-card__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 0 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-500);
+
+  .material-symbols-outlined {
+    flex: 0 0 auto;
+    font-size: 16px;
+  }
 }
 
 .week-card__empty {

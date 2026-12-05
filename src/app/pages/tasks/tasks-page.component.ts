@@ -1,9 +1,12 @@
-import { Component, ElementRef, HostListener, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, HostListener, OnInit, ViewChild, WritableSignal, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Observable } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { AppShellComponent } from '../../shared/ui/app-shell/app-shell.component';
 import { KanbanBoardComponent } from '../../features/tasks/ui/kanban-board/kanban-board.component';
 import { TopbarComponent } from '../../shared/ui/topbar/topbar.component';
 import { matchesSearch, normalizeSearch } from '../../shared/data/search.util';
+import { describeHttpError } from '../../shared/data/http-error.util';
 import { SearchFieldComponent } from '../../shared/ui/search-field/search-field.component';
 import { TasksService } from '../../features/tasks/data/tasks.service';
 import { UserService } from '../../features/user/data/user.service';
@@ -39,6 +42,7 @@ export class TasksPageComponent implements OnInit {
   private readonly tasksService = inject(TasksService);
   private readonly userService = inject(UserService);
   private readonly notifications = inject(NotificationService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly title = 'Задачи';
   readonly activeTab = signal<TasksTab>('board');
@@ -139,30 +143,35 @@ export class TasksPageComponent implements OnInit {
 
     const editingId = this.recurringEditingId();
 
-    if (editingId) {
+    const request$ = editingId
       // On edit, an empty description means "clear" (per API contract).
-      this.tasksService.updateRecurringTask(editingId, {
-        title,
-        dayOfMonth: day,
-        description: description || undefined,
-        clearDescription: !description,
-      });
-      this.toast('Дело обновлено', `${title} · ${day}-го числа`);
-    } else {
-      this.tasksService.createRecurringTask({
-        title,
-        dayOfMonth: day,
-        description: description || undefined,
-      });
-      this.toast('Дело добавлено', `${title} · ${day}-го числа`);
-    }
+      ? this.tasksService.updateRecurringTask(editingId, {
+          title,
+          dayOfMonth: day,
+          description: description || undefined,
+          clearDescription: !description,
+        })
+      : this.tasksService.createRecurringTask({
+          title,
+          dayOfMonth: day,
+          description: description || undefined,
+        });
 
-    this.cancelRecurringEdit();
+    this.run(request$, {
+      pending: this.recurringPending,
+      onSuccess: () => {
+        this.toast(
+          editingId ? 'Дело обновлено' : 'Дело добавлено',
+          `${title} · ${day}-го числа`,
+        );
+        this.cancelRecurringEdit();
+      },
+    });
   }
 
   toggleRecurringDone(task: RecurringTask): void {
     const next = !task.isCompleted;
-    this.tasksService.toggleRecurringTaskCompleted(task.id, next);
+    this.run(this.tasksService.toggleRecurringTaskCompleted(task.id, next));
   }
 
   openRecurringDetail(task: RecurringTask, event?: MouseEvent): void {
@@ -185,23 +194,24 @@ export class TasksPageComponent implements OnInit {
   deleteRecurringFromDetail(): void {
     const t = this.recurringDetailTask();
     if (!t) return;
-    const removed = t;
-    this.tasksService.deleteRecurringTask(t.id);
-    if (this.recurringEditingId() === t.id) {
-      this.cancelRecurringEdit();
-    }
-    this.toast('Дело удалено', removed.title);
     this.closeRecurringDetail();
+    this.deleteRecurringTask(t.id, t.title);
   }
 
   deleteRecurring(id: string, event: MouseEvent): void {
     event.stopPropagation();
     const removed = this.recurringTasks().find(t => t.id === id);
-    this.tasksService.deleteRecurringTask(id);
+    this.deleteRecurringTask(id, removed?.title ?? '');
+  }
+
+  private deleteRecurringTask(id: string, title: string): void {
     if (this.recurringEditingId() === id) {
       this.cancelRecurringEdit();
     }
-    this.toast('Дело удалено', removed?.title ?? '');
+    this.run(this.tasksService.deleteRecurringTask(id), {
+      pending: this.recurringPending,
+      onSuccess: () => this.toast('Дело удалено', title),
+    });
   }
 
   readonly selectedFilterId = signal('all');
@@ -219,13 +229,13 @@ export class TasksPageComponent implements OnInit {
     const term = normalizeSearch(this.searchTerm());
 
     const enrich = (cards: TaskCardVm[]): TaskCardVm[] => cards.map(c => {
-      if (c.estimateMinutes != null && c.loggedMinutes != null) return c;
       const bl = c.backlogId ? backlogById.get(c.backlogId) : undefined;
       if (!bl) return c;
       return {
         ...c,
         estimateMinutes: c.estimateMinutes ?? bl.estimateMinutes,
         loggedMinutes: c.loggedMinutes ?? bl.loggedMinutes,
+        isRoutine: bl.isRoutine,
       };
     });
 
@@ -240,13 +250,49 @@ export class TasksPageComponent implements OnInit {
   });
 
   readonly showCreatePanel = signal(false);
-  readonly deleteTaskId = signal<string | null>(null);
+  readonly removeCardId = signal<string | null>(null);
   readonly pickerTargetStatus = signal<string | null>(null);
   readonly showCompletedDialog = signal(false);
   readonly showColumnCreateDialog = signal(false);
   readonly showNewWeekConfirm = signal(false);
   readonly detailCard = signal<TaskCardVm | null>(null);
   readonly weekLabel = this.tasksService.currentWeekLabel;
+
+  // ─── Requests in flight ───
+  // Each one blocks the button or dialog that started it, so a second click
+  // can't send the same thing twice while the first request is still out.
+  readonly savingTask = signal(false);
+  readonly removingCard = signal(false);
+  readonly startingWeek = signal(false);
+  readonly savingColumn = signal(false);
+  readonly recurringPending = signal(false);
+
+  /**
+   * Runs a request, flipping its pending flag, and reports what happened:
+   * `onSuccess` is what closes forms and shows the toast, so nothing claims
+   * success before the server has answered. The service itself rolls its own
+   * optimistic update back, so a failure only needs to be said out loud.
+   *
+   * `conflict` is the sentence for a 409, which means something different in
+   * every flow — the card is already somewhere else, the week is already closed.
+   */
+  private run(
+    request$: Observable<unknown>,
+    options: { pending?: WritableSignal<boolean>; onSuccess?: () => void; conflict?: string } = {},
+  ): void {
+    const { pending, onSuccess, conflict } = options;
+    pending?.set(true);
+    request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        pending?.set(false);
+        onSuccess?.();
+      },
+      error: (error: unknown) => {
+        pending?.set(false);
+        this.toast('Не получилось', describeHttpError(error, conflict));
+      },
+    });
+  }
 
   setTab(tab: TasksTab): void {
     this.activeTab.set(tab);
@@ -255,13 +301,15 @@ export class TasksPageComponent implements OnInit {
   onMenuAction(action: TaskMenuAction): void {
     switch (action.type) {
       case 'delete':
-        this.deleteTaskId.set(action.taskId);
+        this.removeCardId.set(action.taskId);
         break;
       case 'moveTo': {
         const title = this.findCardTitle(action.taskId);
         const columnTitle = this.findColumnTitle(action.targetColumnId);
-        this.tasksService.moveTaskById(action.taskId, action.targetColumnId);
-        this.toast('Задача перемещена', columnTitle ? `${title} → ${columnTitle}` : title);
+        this.run(this.tasksService.moveTaskById(action.taskId, action.targetColumnId), {
+          onSuccess: () => this.toast('Задача перемещена', columnTitle ? `${title} → ${columnTitle}` : title),
+          conflict: 'Карточка уже не там, где была — доска обновлена',
+        });
         break;
       }
       case 'edit':
@@ -289,7 +337,9 @@ export class TasksPageComponent implements OnInit {
   }
 
   onTaskDrop(event: TaskDropEvent): void {
-    this.tasksService.moveTask(event.taskId, event.fromColumnId, event.toColumnId, event.fromIndex, event.toIndex);
+    this.run(this.tasksService.moveTask(event), {
+      conflict: 'Карточка уже не там, где была — доска обновлена',
+    });
   }
 
   onHeaderAction(action: ColumnHeaderAction): void {
@@ -300,39 +350,64 @@ export class TasksPageComponent implements OnInit {
     }
   }
 
-  onConfirmDelete(): void {
-    const taskId = this.deleteTaskId();
-    if (taskId) {
-      const title = this.findCardTitle(taskId);
-      this.tasksService.deleteTask(taskId);
-      this.toast('Задача удалена', title);
-      this.deleteTaskId.set(null);
-    }
+  /** Takes the card off the board. The task itself stays in the backlog, so
+   *  this is "убрать с доски", never a delete. */
+  onConfirmRemoveCard(): void {
+    const taskId = this.removeCardId();
+    if (!taskId) return;
+    const title = this.findCardTitle(taskId);
+    this.run(this.tasksService.removeCardFromBoard(taskId), {
+      pending: this.removingCard,
+      onSuccess: () => {
+        this.toast('Задача убрана с доски', title ? `${title} · осталась в бэклоге` : 'Осталась в бэклоге');
+        this.removeCardId.set(null);
+      },
+      conflict: 'Карточки на доске уже нет',
+    });
   }
 
-  onCancelDelete(): void {
-    this.deleteTaskId.set(null);
+  onCancelRemoveCard(): void {
+    this.removeCardId.set(null);
   }
 
   onQuickAdd(): void {
     this.showCreatePanel.set(true);
   }
 
+  /**
+   * Creating a board task is two requests. The panel stays open until both
+   * land, and pressing «Сохранить» again after a half-failure repeats only
+   * the half that failed — the service remembers the created task.
+   */
   onSaveTask(payload: TaskCreatePayload): void {
-    this.tasksService.createTaskOnBoard({
-      title: payload.title,
-      priority: payload.priority,
-      dueDate: payload.dueDate || undefined,
-      description: payload.description || undefined,
-      assigneeIds: payload.assigneeIds.length ? payload.assigneeIds : undefined,
-      progressPct: payload.trackProgress ? 0 : undefined,
-      estimateMinutes: payload.estimateMinutes,
-    });
-    this.toast('Задача создана', payload.title);
-    this.showCreatePanel.set(false);
+    this.run(
+      this.tasksService.createTaskOnBoard({
+        title: payload.title,
+        priority: payload.priority,
+        dueDate: payload.dueDate || undefined,
+        description: payload.description || undefined,
+        assigneeIds: payload.assigneeIds.length ? payload.assigneeIds : undefined,
+        progressPct: payload.trackProgress ? 0 : undefined,
+        estimateMinutes: payload.estimateMinutes,
+        isRoutine: payload.isRoutine,
+      }),
+      {
+        pending: this.savingTask,
+        onSuccess: () => {
+          this.toast(
+            'Задача создана',
+            payload.isRoutine ? `${payload.title} · будет повторяться` : payload.title,
+          );
+          this.showCreatePanel.set(false);
+        },
+        conflict: 'Задача уже на доске',
+      },
+    );
   }
 
   onCancelCreate(): void {
+    // The next task must not inherit a half-created one.
+    this.tasksService.discardPendingBoardTask();
     this.showCreatePanel.set(false);
   }
 
@@ -349,9 +424,14 @@ export class TasksPageComponent implements OnInit {
   }
 
   onConfirmNewWeek(): void {
-    this.tasksService.startNewWeek();
-    this.toast('Новая неделя начата');
-    this.showNewWeekConfirm.set(false);
+    this.run(this.tasksService.startNewWeek(), {
+      pending: this.startingWeek,
+      onSuccess: () => {
+        this.toast('Новая неделя начата', 'Прошлая неделя ушла в архив');
+        this.showNewWeekConfirm.set(false);
+      },
+      conflict: 'Неделя уже закрыта — обновите страницу',
+    });
   }
 
   onNewColumn(): void {
@@ -359,9 +439,13 @@ export class TasksPageComponent implements OnInit {
   }
 
   onSaveColumn(title: string): void {
-    this.tasksService.createColumn(title);
-    this.toast('Колонка создана', title);
-    this.showColumnCreateDialog.set(false);
+    this.run(this.tasksService.createColumn(title), {
+      pending: this.savingColumn,
+      onSuccess: () => {
+        this.toast('Колонка создана', title);
+        this.showColumnCreateDialog.set(false);
+      },
+    });
   }
 
   onCancelColumnCreate(): void {
