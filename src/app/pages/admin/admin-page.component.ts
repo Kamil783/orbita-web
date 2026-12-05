@@ -1,6 +1,7 @@
 import { Component, computed, HostListener, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AppShellComponent } from '../../shared/ui/app-shell/app-shell.component';
+import { SearchFieldComponent } from '../../shared/ui/search-field/search-field.component';
 import { TopbarComponent } from '../../shared/ui/topbar/topbar.component';
 import { AdminService } from '../../features/admin/data/admin.service';
 import { UserService } from '../../features/user/data/user.service';
@@ -9,7 +10,7 @@ import { CreateUserRequest, Team } from '../../features/admin/models/admin.model
 @Component({
   selector: 'app-admin-page',
   standalone: true,
-  imports: [AppShellComponent, TopbarComponent, FormsModule],
+  imports: [AppShellComponent, TopbarComponent, FormsModule, SearchFieldComponent],
   templateUrl: './admin-page.component.html',
   styleUrl: './admin-page.component.scss',
 })
@@ -20,7 +21,15 @@ export class AdminPageComponent implements OnInit {
   protected readonly userService = inject(UserService);
 
   readonly activeTab = signal<'users' | 'tasks' | 'teams'>('users');
+  /** The toolbar search box, right above the table it narrows. */
   readonly searchQuery = signal('');
+
+  readonly searchPlaceholder = computed(() => {
+    const tab = this.activeTab();
+    if (tab === 'users') return 'Найти пользователя...';
+    if (tab === 'teams') return 'Найти команду...';
+    return 'Найти задачу...';
+  });
 
   // Add user dialog
   readonly showAddUserDialog = signal(false);
@@ -91,10 +100,6 @@ export class AdminPageComponent implements OnInit {
   setTab(tab: 'users' | 'tasks' | 'teams'): void {
     this.activeTab.set(tab);
     this.searchQuery.set('');
-  }
-
-  onSearch(event: Event): void {
-    this.searchQuery.set((event.target as HTMLInputElement).value);
   }
 
   // ── Add user dialog ──

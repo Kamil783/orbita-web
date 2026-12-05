@@ -213,6 +213,18 @@
   gap: 10px;
 }
 
+// Marks a card that the week's closing will replace with a fresh copy.
+.routine {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: auto;
+  margin-left: 6px;
+  color: var(--color-primary);
+
+  .material-symbols-outlined { font-size: 16px; }
+}
+
 .meta {
   display: inline-flex;
   align-items: center;

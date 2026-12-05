@@ -1,0 +1,60 @@
+@use 'finance';
+
+// ═══════════════════════════════════════
+// Action bar buttons
+// Global on purpose: the bar lives on the finance page while some of its
+// buttons are owned by components (each popover ships its own trigger), and
+// a global rule reaches both without duplicating the styles per component.
+// ═══════════════════════════════════════
+
+.actions-bar {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 28px;
+  flex-wrap: wrap;
+}
+
+.action-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 18px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--surface-panel);
+  color: var(--text-900);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+
+  &:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+    box-shadow: 0 2px 8px rgba(37, 140, 244, 0.1);
+  }
+
+  &__icon {
+    font-size: 20px;
+  }
+
+  &--primary {
+    background: finance.$accent;
+    color: #000000;
+    border-color: finance.$accent;
+
+    &:hover {
+      background: darken(finance.$accent, 8%);
+      color: #000000;
+      border-color: darken(finance.$accent, 8%);
+      box-shadow: 0 4px 12px rgba(250, 204, 21, 0.35);
+    }
+  }
+
+  &--active {
+    border-color: finance.$accent;
+    color: darken(finance.$accent, 20%);
+    background: finance.$accent-light;
+  }
+}

@@ -58,6 +58,27 @@
   --segmented-border: #f3f4f6;
   --segmented-text: #6b7280;
 
+  // ─── Form controls ───
+  // One source of truth for every text input, select and date picker, so a
+  // row never mixes heights. The app had settled on two sizes (42 and 48) and
+  // two places already forced the date picker down to 42 by hand.
+  --control-height: 42px;
+  --control-height-sm: 34px;
+  --control-padding-x: 14px;
+  --control-padding-x-sm: 12px;
+  --control-radius: 10px;
+  --control-font-size: 14px;
+  // One fill for every control, so a select, a date picker and a plain input
+  // standing side by side look like one family. It is the input fill, which
+  // reads as a field on a panel or in a dialog — where most controls live.
+  //
+  // `--surface-muted` and the page background are that same colour in the
+  // light theme, so a control on one of those would vanish; a strip with that
+  // background flips `--control-bg` to `var(--surface-panel)` on itself and
+  // every control inside it inherits the contrasting fill.
+  --control-bg: var(--surface-input);
+  --control-border: var(--border-color);
+
   // Button secondary
   --btn-secondary-bg: #f3f4f6;
   --btn-secondary-text: #374151;

@@ -1,11 +1,15 @@
-import { Component, computed, ElementRef, HostListener, inject, input, output, signal } from '@angular/core';
+import { Component, DestroyRef, WritableSignal, computed, ElementRef, HostListener, inject, input, output, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { Observable } from 'rxjs';
 import { DatePipe } from '@angular/common';
 import { DatePickerComponent } from '../../../../shared/ui/date-picker/date-picker.component';
 import { AvatarPipe } from '../../../../shared/ui/avatar-pipe/avatar.pipe';
 import { ModalOverlayComponent } from '../../../../shared/ui/modal-overlay/modal-overlay.component';
 import { User, UserService } from '../../../user/data/user.service';
 import { TasksService } from '../../data/tasks.service';
+import { NotificationService } from '../../../notifications/data/notification.service';
+import { describeHttpError } from '../../../../shared/data/http-error.util';
 import { TaskCardVm, TaskPriority, BacklogTask, TimeEntry } from '../../models/task.models';
 
 @Component({
@@ -18,6 +22,8 @@ import { TaskCardVm, TaskPriority, BacklogTask, TimeEntry } from '../../models/t
 export class TaskDetailDialogComponent {
   private readonly tasksService = inject(TasksService);
   private readonly userService = inject(UserService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly notifications = inject(NotificationService);
 
   readonly card = input.required<TaskCardVm>();
   readonly assigneeOptions = input<User[]>([]);
@@ -30,6 +36,7 @@ export class TaskDetailDialogComponent {
   editDueDate = '';
   editAssigneeIds = signal<string[]>([]);
   editEstimate = '';
+  editIsRoutine = false;
   editProgress = signal<number | null>(null);
 
   readonly assigneeDropdownOpen = signal(false);
@@ -163,28 +170,57 @@ export class TaskDetailDialogComponent {
     this.editDueDate = task?.dueDate ?? '';
     this.editAssigneeIds.set(c.assigneeIds ? [...c.assigneeIds] : []);
     this.editEstimate = task?.estimateMinutes ? this.formatEstimate(task.estimateMinutes) : '';
+    this.editIsRoutine = task?.isRoutine ?? false;
     this.editProgress.set(c.progressPct ?? null);
     this.isEditing.set(true);
   }
 
+  readonly savingEdit = signal(false);
+  readonly loggingTime = signal(false);
+
   saveEdit(): void {
     const backlogId = this.card().backlogId;
-    if (!backlogId || !this.editTitle.trim()) return;
+    if (!backlogId || !this.editTitle.trim() || this.savingEdit()) return;
 
     const ids = this.editAssigneeIds();
 
-    this.tasksService.updateBacklogTask(backlogId, {
-      title: this.editTitle.trim(),
-      description: this.editDescription.trim() || undefined,
-      priority: this.editPriority(),
-      dueDate: this.editDueDate || undefined,
-      estimateMinutes: this.parseEstimate(this.editEstimate),
-      assigneeIds: ids,
-      progressPct: this.editProgress() ?? undefined,
-    });
+    this.run(
+      this.tasksService.updateBacklogTask(backlogId, {
+        title: this.editTitle.trim(),
+        description: this.editDescription.trim() || undefined,
+        priority: this.editPriority(),
+        dueDate: this.editDueDate || undefined,
+        estimateMinutes: this.parseEstimate(this.editEstimate),
+        assigneeIds: ids,
+        progressPct: this.editProgress() ?? undefined,
+        isRoutine: this.editIsRoutine,
+      }),
+      this.savingEdit,
+      () => {
+        this.isEditing.set(false);
+        this.close.emit();
+      },
+    );
+  }
 
-    this.isEditing.set(false);
-    this.close.emit();
+  /** Closes the form only once the change is on the server; on failure the
+   *  service restores the task and the form keeps what was typed. */
+  private run(request$: Observable<unknown>, pending: WritableSignal<boolean>, onSuccess?: () => void): void {
+    pending.set(true);
+    request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        pending.set(false);
+        onSuccess?.();
+      },
+      error: (error: unknown) => {
+        pending.set(false);
+        this.notifications.showToast({
+          type: 'task',
+          title: 'Не получилось',
+          message: describeHttpError(error, 'Задача изменилась или уже в архиве'),
+        });
+      },
+    });
   }
 
   cancelEdit(): void {
@@ -263,15 +299,24 @@ export class TaskDetailDialogComponent {
     const backlogId = this.card().backlogId;
     if (!backlogId) return;
 
-    this.tasksService.logTime(backlogId, minutes, this.logTimeDesc.trim() || undefined);
-    this.logTimeInput = '';
-    this.logTimeDesc = '';
+    if (this.loggingTime()) return;
+
+    this.run(
+      this.tasksService.logTime(backlogId, minutes, this.logTimeDesc.trim() || undefined),
+      this.loggingTime,
+      () => {
+        this.logTimeInput = '';
+        this.logTimeDesc = '';
+      },
+    );
   }
 
   deleteTimeEntry(entryId: string): void {
     const backlogId = this.card().backlogId;
     if (!backlogId) return;
-    this.tasksService.deleteTimeEntry(backlogId, entryId);
+    this.tasksService.deleteTimeEntry(backlogId, entryId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe();
   }
 
 }

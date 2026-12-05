@@ -173,10 +173,37 @@ $accent-text: var(--color-primary);
 }
 
 // ─── Account list ───
+// Header of the accounts grid: its title and the search that narrows it.
+.accounts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.accounts-head__title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-900);
+}
+
+.accounts-head__search {
+  width: 240px;
+  flex: 0 1 240px;
+}
+
 .accounts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 16px;
+}
+
+// A search that matches nothing: one message across the whole grid.
+.empty--inline {
+  grid-column: 1 / -1;
+  padding: 40px 24px;
 }
 
 .account {
@@ -206,15 +233,16 @@ $accent-text: var(--color-primary);
   }
 }
 
+// The toolbar sits on its own row: six buttons next to the title left it a
+// sliver of width, which broke names mid-word and pushed every card's balance
+// panel to a different height.
 .account__head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .account__head-text {
-  flex: 1;
   min-width: 0;
 }
 
@@ -222,8 +250,11 @@ $accent-text: var(--color-primary);
   margin: 0 0 6px;
   font-size: 16px;
   font-weight: 700;
+  line-height: 1.3;
   color: var(--text-900);
-  word-break: break-word;
+  // Only break a word that cannot fit on a line of its own. `word-break:
+  // break-word` chopped ordinary words at an arbitrary character.
+  overflow-wrap: break-word;
 }
 
 .account__chips {
@@ -263,7 +294,10 @@ $accent-text: var(--color-primary);
 
 .account__actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
+  margin-top: -4px;
 }
 
 .iconbtn {
@@ -294,6 +328,9 @@ $accent-text: var(--color-primary);
   padding: 12px;
   background: var(--surface-input);
   border-radius: 10px;
+  // Pin the balance block to the bottom so it lines up across a row of cards
+  // whose titles and chips take a different number of lines.
+  margin-top: auto;
 }
 
 .account__balance {
@@ -449,13 +486,13 @@ $accent-text: var(--color-primary);
 }
 
 .form__input {
-  height: 42px;
-  padding: 0 14px;
-  font-size: 14px;
+  height: var(--control-height);
+  padding: 0 var(--control-padding-x);
+  font-size: var(--control-font-size);
   font-family: inherit;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--surface-input);
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  background: var(--control-bg);
   color: var(--text-900);
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
@@ -531,7 +568,10 @@ $accent-text: var(--color-primary);
 // ─── Transaction dialog extras ───
 .form__row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  // auto-fit, not `1fr 1fr`: when a field is conditionally hidden — the second
+  // transfer amount within one currency — the remaining one takes the row
+  // instead of leaving a hole.
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: 14px;
 
   > .form__field { min-width: 0; }
@@ -725,4 +765,80 @@ $accent-text: var(--color-primary);
 
     .material-symbols-outlined { font-size: 24px; }
   }
+}
+
+/* ─── Hero actions (several buttons) ─── */
+
+.hero__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hero__cta--ghost {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+
+  &:hover { background: rgba(255, 255, 255, 0.18); }
+}
+
+@media (max-width: 768px) {
+  .hero__actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* ─── Account badges and archive state ─── */
+
+.account__badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+  background: var(--color-primary);
+  color: #fff;
+
+  &--muted {
+    background: var(--surface-muted);
+    color: var(--text-500);
+  }
+}
+
+.account--archived {
+  opacity: 0.6;
+  border-style: dashed;
+
+  .account__balance-value { color: var(--text-500); }
+}
+
+.archive-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--text-500);
+  cursor: pointer;
+
+  input { cursor: pointer; }
+}
+
+/* ─── Explanatory note inside a dialog ─── */
+
+.form__note {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-500);
+
+  strong { color: var(--text-900); }
 }

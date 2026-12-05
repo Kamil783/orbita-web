@@ -1,0 +1,306 @@
+@use 'finance';
+
+// ═══════════════════════════════════════
+// Finance page layout vocabulary
+// Global for the same reason as `_action-bar.scss`: the page keeps the overall
+// layout while its sections move into components, and both sides use these
+// class names. Keeping them global avoids re-declaring the rules per component.
+// ═══════════════════════════════════════
+
+.divider {
+  border: 0;
+  border-top: 1px solid var(--border-color);
+  margin: 28px 0;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  // Always as tall as a control, with or without one in it. The operations
+  // and shopping-list columns stand side by side, and a search box in one
+  // header pushed that whole column down past its neighbour.
+  min-height: var(--control-height-sm);
+  margin-bottom: 16px;
+  padding: 0 4px;
+}
+
+.section-header__title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-900);
+}
+
+// The list's own search, so typing and the rows it narrows stay together.
+.section-header__search {
+  width: 220px;
+  flex: 0 1 220px;
+}
+
+.section-header__link {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-primary);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: 0;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+// ─── Tabs: Все / Личные / Общие ───
+// Used by both the transactions card and the shopping-lists card.
+.tx-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 12px 16px 0;
+  border-bottom: 1px solid var(--border-light);
+  flex-shrink: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+.tx-tabs__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 14px;
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-500);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+  white-space: nowrap;
+
+  &:hover {
+    color: var(--text-700);
+  }
+
+  &--active {
+    color: var(--color-primary);
+    border-bottom-color: var(--color-primary);
+  }
+}
+
+.tx-tabs__icon {
+  font-size: 16px;
+}
+
+.tx-tabs__btn--icon {
+  margin-left: auto;
+  padding: 8px 10px;
+  position: relative;
+}
+
+.tx-tabs__dot {
+  position: absolute;
+  top: 6px; right: 6px;
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+
+// ─── Operation row
+// Shared vocabulary: the transactions list, the period-detail dialog and any
+// other list of operations render rows with these classes.
+.transaction {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+
+  &:not(:last-of-type) {
+    border-bottom: 1px solid var(--border-light);
+  }
+
+  &:hover {
+    background: var(--surface-hover);
+  }
+}
+
+.transaction__icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+
+  .material-symbols-outlined {
+    font-size: 22px;
+  }
+}
+
+.transaction__info {
+  flex: 1;
+  min-width: 0;
+}
+
+.transaction__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-900);
+  transition: color 0.15s ease;
+
+  .transaction:hover & {
+    color: var(--color-primary);
+  }
+}
+
+.transaction__date {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-500);
+}
+
+.transaction__source {
+  font-weight: 600;
+  color: var(--color-primary);
+
+  &--shared {
+    color: #8b5cf6;
+  }
+
+  &--team {
+    color: #0891b2;
+  }
+}
+
+.transaction__amount {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+
+  &--negative {
+    color: #dc2626;
+  }
+
+  &--positive {
+    color: #16a34a;
+  }
+}
+
+.transaction__actions {
+  display: flex;
+  // Two buttons wide whatever the row holds, so a locked row's amount lines up
+  // with an editable one's and its lock sits where the edit button would.
+  min-width: 68px;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  flex-shrink: 0;
+
+  .transaction:hover & {
+    opacity: 1;
+  }
+}
+
+.transaction__action-btn {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-400);
+  cursor: pointer;
+  transition: all 0.15s ease;
+
+  .material-symbols-outlined {
+    font-size: 18px;
+  }
+
+  &:hover {
+    background: var(--surface-muted);
+    color: var(--text-700);
+  }
+
+  &--delete:hover {
+    background: color-mix(in srgb, #dc2626 14%, transparent);
+    color: #dc2626;
+  }
+
+  // Transfers and adjustments: the same slot, but nothing to press.
+  &--locked {
+    cursor: default;
+
+    &:hover {
+      background: transparent;
+      color: var(--text-400);
+    }
+  }
+}
+
+
+.transactions-card__empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--text-400);
+
+  p {
+    margin: 8px 0 0;
+    font-size: 13px;
+  }
+}
+
+.transactions-card__empty-icon {
+  font-size: 32px;
+  color: var(--text-400);
+}
+
+
+// ─── Tab toggle ───
+.tab-toggle {
+  display: flex;
+  background: var(--segmented-bg);
+  border: 1px solid var(--segmented-border);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.tab-toggle__btn {
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-500);
+  cursor: pointer;
+  transition: all 0.15s ease;
+
+  &:hover:not(.tab-toggle__btn--active) {
+    background: var(--surface-panel);
+  }
+
+  &--active {
+    background: finance.$accent;
+    color: #000000;
+  }
+}
+
+// ═══════════════════════════════════════

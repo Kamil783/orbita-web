@@ -148,7 +148,12 @@
             <span class="capacity__popover-total">
               Итого: {{ formatHours((capacityWeekday * 5 + capacityWeekend * 2) * 60) }} / неделю
             </span>
-            <button class="capacity__popover-save" type="button" (click)="saveCapacity()">Сохранить</button>
+            <button
+              class="capacity__popover-save"
+              type="button"
+              [disabled]="savingCapacity()"
+              (click)="saveCapacity()"
+            >{{ savingCapacity() ? 'Сохраняем…' : 'Сохранить' }}</button>
           </div>
         </div>
       }
@@ -196,16 +201,12 @@
         </button>
       }
     </div>
-    <div class="backlog__search">
-      <span class="material-symbols-outlined backlog__search-icon">search</span>
-      <input
-        class="backlog__search-input"
-        type="text"
-        placeholder="Поиск задач..."
-        [value]="searchQuery()"
-        (input)="onSearch($event)"
-      />
-    </div>
+
+    <app-search-field
+      class="backlog__search"
+      placeholder="Поиск задач..."
+      [(value)]="search"
+    />
   </div>
 
   <!-- Add task form (inline) -->
@@ -299,10 +300,29 @@
           />
           <span>Учитывать прогресс</span>
         </label>
+        <label class="add-form__checkbox">
+          <input
+            type="checkbox"
+            [checked]="newIsRoutine"
+            (change)="newIsRoutine = $any($event.target).checked"
+          />
+          <span class="material-symbols-outlined add-form__checkbox-icon">event_repeat</span>
+          <span>Рутинная задача</span>
+        </label>
       </div>
+      @if (newIsRoutine) {
+        <div class="add-form__row">
+          <p class="add-form__note">
+            При закрытии недели задача уйдёт в архив, а в бэклоге появится её новый
+            экземпляр. Повторится только то, что стояло на доске.
+          </p>
+        </div>
+      }
       <div class="add-form__row add-form__row--actions">
-        <button class="add-form__save" type="button" (click)="onSaveNewTask()">Добавить</button>
-        <button class="add-form__cancel" type="button" (click)="onCancelAdd()">Отмена</button>
+        <button class="add-form__save" type="button" [disabled]="savingNewTask()" (click)="onSaveNewTask()">
+          {{ savingNewTask() ? 'Добавляем…' : 'Добавить' }}
+        </button>
+        <button class="add-form__cancel" type="button" [disabled]="savingNewTask()" (click)="onCancelAdd()">Отмена</button>
       </div>
     </div>
   }
@@ -392,9 +412,30 @@
               />
             </div>
           </div>
+          <div class="edit-form__row">
+            <label class="add-form__checkbox">
+              <input
+                type="checkbox"
+                [checked]="editIsRoutine"
+                (change)="editIsRoutine = $any($event.target).checked"
+              />
+              <span class="material-symbols-outlined add-form__checkbox-icon">event_repeat</span>
+              <span>Рутинная задача</span>
+            </label>
+          </div>
+          @if (!editIsRoutine && editingTask()?.isRoutine) {
+            <div class="edit-form__row">
+              <p class="add-form__note">
+                Повторение выключится. Задача останется, история прошлых
+                экземпляров сохранится.
+              </p>
+            </div>
+          }
           <div class="edit-form__row edit-form__row--actions">
-            <button class="add-form__save" type="button" (click)="saveEdit()">Сохранить</button>
-            <button class="add-form__cancel" type="button" (click)="cancelEdit()">Отмена</button>
+            <button class="add-form__save" type="button" [disabled]="savingEdit()" (click)="saveEdit()">
+              {{ savingEdit() ? 'Сохраняем…' : 'Сохранить' }}
+            </button>
+            <button class="add-form__cancel" type="button" [disabled]="savingEdit()" (click)="cancelEdit()">Отмена</button>
           </div>
         </div>
       } @else {
@@ -406,6 +447,12 @@
           <div class="task-row__left">
             <span class="task-row__priority" [class]="priorityClass(task.priority)"></span>
             <span class="task-row__title">{{ task.title }}</span>
+            @if (task.isRoutine) {
+              <span class="task-row__routine" title="Повторится после закрытия недели">
+                <span class="material-symbols-outlined">event_repeat</span>
+                Рутинная
+              </span>
+            }
           </div>
           <div class="task-row__right">
 @if (task.estimateMinutes) {
@@ -435,6 +482,7 @@
               class="task-row__week-btn"
               [class.task-row__week-btn--active]="task.inWeek"
               type="button"
+              [disabled]="isTogglingWeek(task.id)"
               (click)="toggleWeek(task); $event.stopPropagation()"
               [attr.aria-label]="task.inWeek ? 'Убрать из недели' : 'Добавить в неделю'"
             >
@@ -470,17 +518,29 @@
                 chevron_right
               </span>
               <span class="week-card__label">{{ week.label }}</span>
-              <span class="week-card__count">{{ week.tasks.length }} задач</span>
+              <span class="week-card__count">
+                {{ completedCount(week) }} из {{ week.tasks.length }}
+              </span>
             </button>
             @if (isWeekExpanded(week.id)) {
               <div class="week-card__tasks">
+                @if (!week.isSnapshot) {
+                  <p class="week-card__note">
+                    <span class="material-symbols-outlined">info</span>
+                    Неделя закрыта до появления снимков — задачи показаны в текущем
+                    состоянии, а не в том, в котором были тогда.
+                  </p>
+                }
                 @for (task of week.tasks; track task.id) {
-                  <div class="week-card__task">
+                  <div class="week-card__task" [class.week-card__task--done]="task.isCompleted">
                     <span class="task-row__priority" [class]="priorityClass(task.priority)"></span>
                     <span class="week-card__task-title">{{ task.title }}</span>
+                    <span class="week-card__task-state">
+                      {{ task.isCompleted ? 'Завершена' : 'Перенесена' }}
+                    </span>
                   </div>
                 } @empty {
-                  <p class="week-card__empty">Нет завершённых задач</p>
+                  <p class="week-card__empty">Нет задач</p>
                 }
               </div>
             }

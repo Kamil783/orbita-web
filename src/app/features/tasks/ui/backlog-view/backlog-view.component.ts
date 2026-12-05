@@ -1,10 +1,16 @@
-import { Component, computed, ElementRef, HostListener, inject, input, signal } from '@angular/core';
+import { Component, DestroyRef, WritableSignal, computed, ElementRef, HostListener, inject, input, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { Observable } from 'rxjs';
 import { DatePickerComponent } from '../../../../shared/ui/date-picker/date-picker.component';
+import { matchesSearch, normalizeSearch } from '../../../../shared/data/search.util';
+import { SearchFieldComponent } from '../../../../shared/ui/search-field/search-field.component';
 import { SelectOption } from '../../../../shared/ui/select/select.component';
 import { AvatarPipe } from '../../../../shared/ui/avatar-pipe/avatar.pipe';
 import { User, UserService } from '../../../user/data/user.service';
 import { TasksService } from '../../data/tasks.service';
+import { NotificationService } from '../../../notifications/data/notification.service';
+import { describeHttpError } from '../../../../shared/data/http-error.util';
 import { BacklogTask, TaskPriority, PRIORITY_LABELS, WeekArchive, WeeklyCapacity } from '../../models/task.models';
 
 
@@ -13,7 +19,7 @@ type BacklogFilter = 'all' | 'week' | 'available';
 @Component({
   selector: 'app-backlog-view',
   standalone: true,
-  imports: [FormsModule, DatePickerComponent, AvatarPipe],
+  imports: [FormsModule, DatePickerComponent, AvatarPipe, SearchFieldComponent],
   templateUrl: './backlog-view.component.html',
   styleUrl: './backlog-view.component.scss',
 })
@@ -39,6 +45,8 @@ export class BacklogViewComponent {
   private readonly tasksService = inject(TasksService);
   private readonly userService = inject(UserService);
   private readonly elementRef = inject(ElementRef);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly notifications = inject(NotificationService);
 
   /** Assignee options from the parent page */
   readonly assigneeOptions = input<User[]>([]);
@@ -46,7 +54,8 @@ export class BacklogViewComponent {
   readonly activeTab = signal<'tasks' | 'archive'>('tasks');
   readonly filter = signal<BacklogFilter>('all');
   readonly assigneeFilter = signal<string>('all'); // 'all' or assignee id
-  readonly searchQuery = signal('');
+  /** Search box in this view's own toolbar, right above the rows it narrows. */
+  readonly search = signal('');
   readonly showAddForm = signal(false);
   readonly expandedWeekIds = signal<Set<string>>(new Set());
 
@@ -74,12 +83,40 @@ export class BacklogViewComponent {
     this.showCapacitySettings.update(v => !v);
   }
 
+  readonly savingCapacity = signal(false);
+
   saveCapacity(): void {
-    this.tasksService.saveCapacity({
-      weekdayHours: this.capacityWeekday,
-      weekendHours: this.capacityWeekend,
+    this.run(
+      this.tasksService.saveCapacity({
+        weekdayHours: this.capacityWeekday,
+        weekendHours: this.capacityWeekend,
+      }),
+      this.savingCapacity,
+      () => this.showCapacitySettings.set(false),
+    );
+  }
+
+  /**
+   * Runs a request and closes the form only once it has landed. The service
+   * rolls its own optimistic update back on failure, so the form stays open
+   * with what the user typed still in it.
+   */
+  private run(request$: Observable<unknown>, pending: WritableSignal<boolean>, onSuccess?: () => void): void {
+    pending.set(true);
+    request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        pending.set(false);
+        onSuccess?.();
+      },
+      error: (error: unknown) => {
+        pending.set(false);
+        this.notifications.showToast({
+          type: 'task',
+          title: 'Не получилось',
+          message: describeHttpError(error),
+        });
+      },
     });
-    this.showCapacitySettings.set(false);
   }
 
   readonly capacityPercent = computed(() => {
@@ -120,6 +157,7 @@ export class BacklogViewComponent {
   newAssigneeIds = signal<string[]>([]);
   newEstimate = '';
   newTrackProgress = false;
+  newIsRoutine = false;
 
   // Edit task state
   readonly editingTaskId = signal<string | null>(null);
@@ -129,7 +167,15 @@ export class BacklogViewComponent {
   editDueDate = '';
   editAssigneeIds = signal<string[]>([]);
   editEstimate = '';
+  editIsRoutine = false;
   readonly editAssigneeDropdownOpen = signal(false);
+
+  /** The task being edited, read back from the list so the form can tell
+   *  what it is about to change — e.g. that repetition is being switched off. */
+  readonly editingTask = computed<BacklogTask | undefined>(() => {
+    const id = this.editingTaskId();
+    return id ? this.tasksService.backlog().find(t => t.id === id) : undefined;
+  });
 
   readonly editAssigneeDropdownLabel = computed(() => {
     const ids = this.editAssigneeIds();
@@ -207,7 +253,7 @@ export class BacklogViewComponent {
     let tasks = this.tasksService.backlog();
     const f = this.filter();
     const af = this.assigneeFilter();
-    const q = this.searchQuery().toLowerCase().trim();
+    const q = normalizeSearch(this.search());
 
     // Exclude done tasks from the main list
     tasks = tasks.filter(t => !t.isCompleted);
@@ -224,7 +270,7 @@ export class BacklogViewComponent {
     }
 
     if (q) {
-      tasks = tasks.filter(t => t.title.toLowerCase().includes(q));
+      tasks = tasks.filter(t => matchesSearch(q, t.title, t.description));
     }
 
     // Sort by due date: closest first, tasks without date go to the end
@@ -248,10 +294,6 @@ export class BacklogViewComponent {
     this.assigneeFilter.set(id);
   }
 
-  onSearch(event: Event): void {
-    this.searchQuery.set((event.target as HTMLInputElement).value);
-  }
-
   priorityClass(priority: TaskPriority): string {
     return `priority--${priority}`;
   }
@@ -269,33 +311,67 @@ export class BacklogViewComponent {
     return `${m}м`;
   }
 
+  /** Ids whose week membership is being changed on the server right now. */
+  readonly togglingWeekIds = signal<ReadonlySet<string>>(new Set());
+
+  isTogglingWeek(taskId: string): boolean {
+    return this.togglingWeekIds().has(taskId);
+  }
+
   toggleWeek(task: BacklogTask): void {
-    if (task.inWeek) {
-      this.tasksService.removeFromWeek(task.id);
-    } else {
-      this.tasksService.addToWeek(task.id);
-    }
+    if (this.isTogglingWeek(task.id)) return;
+    this.setTogglingWeek(task.id, true);
+
+    const request$ = task.inWeek
+      ? this.tasksService.removeFromWeek(task.id)
+      : this.tasksService.addToWeek(task.id);
+
+    request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => this.setTogglingWeek(task.id, false),
+      error: (error: unknown) => {
+        this.setTogglingWeek(task.id, false);
+        this.notifications.showToast({
+          type: 'task',
+          title: 'Не получилось',
+          message: describeHttpError(error, task.inWeek ? 'Задачи уже нет на неделе' : 'Задача уже на доске'),
+        });
+      },
+    });
+  }
+
+  private setTogglingWeek(taskId: string, busy: boolean): void {
+    this.togglingWeekIds.update(ids => {
+      const next = new Set(ids);
+      if (busy) next.add(taskId); else next.delete(taskId);
+      return next;
+    });
   }
 
   onAddTask(): void {
     this.showAddForm.set(true);
   }
 
+  readonly savingNewTask = signal(false);
+
   onSaveNewTask(): void {
-    if (!this.newTitle.trim()) return;
+    if (!this.newTitle.trim() || this.savingNewTask()) return;
 
     const ids = this.newAssigneeIds();
 
-    this.tasksService.addBacklogTask({
-      title: this.newTitle.trim(),
-      description: this.newDescription.trim() || undefined,
-      priority: this.newPriority(),
-      dueDate: this.newDueDate || undefined,
-      estimateMinutes: this.parseEstimate(this.newEstimate),
-      assigneeIds: ids.length ? ids : undefined,
-      progressPct: this.newTrackProgress ? 0 : undefined,
-    });
-    this.resetForm();
+    this.run(
+      this.tasksService.addBacklogTask({
+        title: this.newTitle.trim(),
+        description: this.newDescription.trim() || undefined,
+        priority: this.newPriority(),
+        dueDate: this.newDueDate || undefined,
+        estimateMinutes: this.parseEstimate(this.newEstimate),
+        assigneeIds: ids.length ? ids : undefined,
+        progressPct: this.newTrackProgress ? 0 : undefined,
+        isRoutine: this.newIsRoutine,
+      }),
+      this.savingNewTask,
+      () => this.resetForm(),
+    );
   }
 
   onCancelAdd(): void {
@@ -330,24 +406,31 @@ export class BacklogViewComponent {
     this.editDueDate = task.dueDate ?? '';
     this.editAssigneeIds.set(task.assigneeIds ? [...task.assigneeIds] : []);
     this.editEstimate = task.estimateMinutes ? this.formatEstimate(task.estimateMinutes) : '';
+    this.editIsRoutine = task.isRoutine;
     this.editAssigneeDropdownOpen.set(false);
   }
 
+  readonly savingEdit = signal(false);
+
   saveEdit(): void {
     const id = this.editingTaskId();
-    if (!id || !this.editTitle.trim()) return;
+    if (!id || !this.editTitle.trim() || this.savingEdit()) return;
 
     const ids = this.editAssigneeIds();
 
-    this.tasksService.updateBacklogTask(id, {
-      title: this.editTitle.trim(),
-      description: this.editDescription.trim() || undefined,
-      priority: this.editPriority(),
-      dueDate: this.editDueDate || undefined,
-      estimateMinutes: this.parseEstimate(this.editEstimate),
-      assigneeIds: ids,
-    });
-    this.cancelEdit();
+    this.run(
+      this.tasksService.updateBacklogTask(id, {
+        title: this.editTitle.trim(),
+        description: this.editDescription.trim() || undefined,
+        priority: this.editPriority(),
+        dueDate: this.editDueDate || undefined,
+        estimateMinutes: this.parseEstimate(this.editEstimate),
+        assigneeIds: ids,
+        isRoutine: this.editIsRoutine,
+      }),
+      this.savingEdit,
+      () => this.cancelEdit(),
+    );
   }
 
   cancelEdit(): void {
@@ -375,6 +458,12 @@ export class BacklogViewComponent {
 
   // ── Week archives ──
 
+  /** An archived week holds carried-over work too, so the finished share is
+   *  worth saying out loud rather than making the reader count rows. */
+  completedCount(week: WeekArchive): number {
+    return week.tasks.filter(t => t.isCompleted).length;
+  }
+
   toggleWeekExpand(weekId: string): void {
     this.expandedWeekIds.update(set => {
       const next = new Set(set);
@@ -401,5 +490,6 @@ export class BacklogViewComponent {
     this.newAssigneeIds.set([]);
     this.newEstimate = '';
     this.newTrackProgress = false;
+    this.newIsRoutine = false;
   }
 }

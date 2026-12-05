@@ -1,0 +1,62 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.sf {
+  position: relative;
+  width: 100%;
+}
+
+.sf__icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 18px;
+  color: var(--text-400);
+  pointer-events: none;
+}
+
+.sf__input {
+  width: 100%;
+  height: var(--control-height-sm);
+  padding: 0 32px 0 34px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  // Same fill as every other control, so a toolbar reads as one row.
+  background: var(--control-bg);
+  color: var(--text-900);
+  font-family: inherit;
+  font-size: 13px;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+
+  &::placeholder { color: var(--text-400); }
+
+  &:focus {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px rgba(37, 140, 244, 0.15);
+  }
+
+  // Chrome's own clear cross would sit next to ours.
+  &::-webkit-search-cancel-button { display: none; }
+}
+
+.sf__clear {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  padding: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-400);
+  cursor: pointer;
+
+  .material-symbols-outlined { font-size: 16px; }
+  &:hover { color: var(--text-900); background: var(--surface-hover); }
+}

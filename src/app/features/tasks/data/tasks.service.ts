@@ -1,33 +1,46 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { Observable, ReplaySubject, map, of, switchMap, tap } from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import { UserService } from '../../user/data/user.service';
 import {
   BacklogTask, CreateRecurringTaskDto, DEFAULT_CAPACITY, KanbanColumnVm,
-  RecurringTask, TaskCardVm, TasksFilterItemVm, TimeEntry, UpdateRecurringTaskDto,
-  WeekArchive, WeeklyCapacity,
+  NewBacklogTask, RecurringTask, TaskCardVm, TaskDropEvent, TasksFilterItemVm, TimeEntry,
+  UpdateRecurringTaskDto, WeekArchive, WeeklyCapacity,
 } from '../models/task.models';
 
 /**
  * API endpoints:
  *
  * GET    /api/Tasks/weekly         → KanbanColumnVm[]        Load weekly board columns with cards (assigneeIds only)
- * POST   /api/Tasks/move           → void                    Body: { taskId, fromColumnId, toColumnId, fromIndex, toIndex }
- * POST   /api/Tasks/move-to        → void                    Body: { taskId, targetStatus }
- * DELETE /api/Tasks/:id            → void                    Delete a task
+ * POST   /api/Tasks/move           → void                    Body: { taskId, fromColumnId, toColumnId, beforeTaskId | afterTaskId | toIndex }
+ *                                                            Positions the card by a neighbouring card; `toIndex` counts the full
+ *                                                            team column and is only read when no neighbour is sent. Moving into or
+ *                                                            out of the "done" column also sets the linked backlog task's completion.
+ * POST   /api/Tasks/move-to        → void                    Body: { taskId, targetStatus }. Appends to the end of the column.
+ * DELETE /api/Tasks/:id            → void                    Removes the card from the board. The backlog task survives with
+ *                                                            inWeek = false — nothing is actually deleted.
  *
  * GET    /api/Backlog              → BacklogTask[]           Load all backlog tasks (assigneeIds only)
- * POST   /api/Backlog              → BacklogTask             Create a new backlog task. Body: { title, priority, dueDate?, estimateMinutes?, assignee? }
+ * POST   /api/Backlog              → BacklogTask             Create a new backlog task. Body: { title, priority, dueDate?, estimateMinutes?, assignee?, isRoutine? }
  * POST   /api/Backlog/:id/to-week  → { kanbanCard }          Add backlog task to weekly board. Body: { targetStatus }
  * POST   /api/Backlog/:id/from-week→ void                    Remove backlog task from weekly board
- * PATCH  /api/Backlog/:id/done     → void                    Body: { done: boolean }
- * PATCH  /api/Backlog/:id          → BacklogTask             Update backlog task. Body: { title?, description?, priority?, dueDate?, estimateMinutes?, assigneeIds? }
+ * PATCH  /api/Backlog/:id/done     → void                    Body: { done: boolean }. May move the card between board columns,
+ *                                                            so reload the board as well as the backlog afterwards.
+ * PATCH  /api/Backlog/:id          → BacklogTask             Update backlog task. Body: { title?, description?, priority?, dueDate?, estimateMinutes?, assigneeIds?, isRoutine? }
+ *                                                            A missing `isRoutine` keeps the current value. `null` for dueDate,
+ *                                                            estimateMinutes and progressPct does NOT clear them yet; description does.
  * POST   /api/Backlog/:id/time-log → TimeEntry               Log time. Body: { minutes, description? }
  * DELETE /api/Backlog/:id/time-log/:entryId → void           Delete a time entry
  *
  * POST   /api/Columns              → { id }                 Create a new board column. Body: { title }
  *
  * GET    /api/Weeks/current        → { startDate, endDate } Get the current active week
+ * POST   /api/Weeks/new            → { startDate, endDate } Closes the current week: archives it with a task snapshot, clears
+ *                                                            finished work off the board and carries the rest over. Monday→Sunday only.
+ *                                                            Also spawns the next copy of every routine task that was on the board —
+ *                                                            the client must never create those itself.
+ * GET    /api/Weeks/archives       → WeekArchive[]          Closed weeks with their frozen task lists
  *
  * GET    /api/Tasks/recurring      → RecurringTask[]        List of monthly recurring tasks (sorted by dayOfMonth, createdAt)
  * POST   /api/Tasks/recurring      → RecurringTask          Create. Body: { title, description?, dayOfMonth }. Always starts with isCompleted=false.
@@ -132,9 +145,12 @@ export class TasksService {
     });
   }
 
-  saveCapacity(cap: WeeklyCapacity): void {
+  saveCapacity(cap: WeeklyCapacity): Observable<void> {
+    const snapshot = this.capacity();
     this.capacity.set(cap);
-    this.http.put(`${this.apiUrl}/api/Capacity`, cap).subscribe();
+    return this.fire(this.http.put<void>(`${this.apiUrl}/api/Capacity`, cap).pipe(
+      tap({ error: () => this.capacity.set(snapshot) }),
+    ));
   }
 
   // ── Load data from API ──
@@ -153,111 +169,230 @@ export class TasksService {
 
   // ── Kanban operations ──
 
-  moveTask(taskId: string, fromColumnId: string, toColumnId: string, fromIndex: number, toIndex: number): void {
-    // Optimistic update
-    this.columns.update(cols => {
-      const result = cols.map(col => ({ ...col, cards: [...col.cards] }));
-      const fromCol = result.find(c => c.id === fromColumnId)!;
-      const toCol = result.find(c => c.id === toColumnId)!;
+  /**
+   * Moves a card by dragging it. The event carries a neighbouring card instead
+   * of an index, because the board may be filtered and the dragged card's
+   * on-screen position says nothing about its place in the full team column.
+   *
+   * Completion is not touched here: the server sets the linked backlog task's
+   * `isCompleted` from the target column, so a second request would only be a
+   * chance for the two to disagree. The local backlog signal is updated so the
+   * numbers next to the board stay right.
+   */
+  moveTask(event: TaskDropEvent): Observable<void> {
+    const snapshot = this.columns();
+    const backlogSnapshot = this.backlog();
 
-      const [card] = fromCol.cards.splice(fromIndex, 1);
-      card.status = toColumnId;
-      toCol.cards.splice(toIndex, 0, card);
+    const target = snapshot.find(c => c.id === event.toColumnId);
+    if (!target) return of(void 0);
 
-      fromCol.totalCount = fromCol.cards.length;
-      toCol.totalCount = toCol.cards.length;
+    // Only read when no neighbour is sent: the end of the full column.
+    const toIndex = target.cards.filter(c => c.id !== event.taskId).length;
 
-      if (toCol.columnType === 'done' && card.backlogId) {
-        this.markBacklogDone(card.backlogId);
-      } else if (fromCol.columnType === 'done' && toCol.columnType !== 'done' && card.backlogId) {
-        this.unmarkBacklogDone(card.backlogId);
-      }
+    const card = this.findCard(snapshot, event.taskId);
+    this.columns.update(cols => this.withCardMoved(cols, event));
+    if (card?.backlogId) {
+      this.setLocalCompletion(card.backlogId, target.columnType === 'done');
+    }
 
-      return result;
-    });
+    const body = {
+      taskId: event.taskId,
+      fromColumnId: event.fromColumnId,
+      toColumnId: event.toColumnId,
+      ...(event.afterTaskId
+        ? { afterTaskId: event.afterTaskId }
+        : event.beforeTaskId
+          ? { beforeTaskId: event.beforeTaskId }
+          : { toIndex }),
+    };
 
-    this.http.post(`${this.apiUrl}/api/Tasks/move`, {
-      taskId, fromColumnId, toColumnId, fromIndex, toIndex,
-    }).subscribe();
+    return this.fire(this.http.post<void>(`${this.apiUrl}/api/Tasks/move`, body).pipe(
+      tap({
+        error: () => this.restoreBoard(snapshot, backlogSnapshot),
+      }),
+    ));
   }
 
-  moveTaskById(taskId: string, targetColumnId: string): void {
-    this.columns.update(cols => {
-      const result = cols.map(col => ({ ...col, cards: [...col.cards] }));
+  /** Moves a card from its menu. The server appends it to the end of the
+   *  target column, so the local update does the same. */
+  moveTaskById(taskId: string, targetColumnId: string): Observable<void> {
+    const snapshot = this.columns();
+    const backlogSnapshot = this.backlog();
 
-      let card: TaskCardVm | undefined;
-      let fromCol: (typeof result)[0] | undefined;
-      for (const col of result) {
-        const idx = col.cards.findIndex(c => c.id === taskId);
-        if (idx !== -1) {
-          fromCol = col;
-          [card] = col.cards.splice(idx, 1);
-          col.totalCount = col.cards.length;
-          break;
-        }
-      }
+    const target = snapshot.find(c => c.id === targetColumnId);
+    if (!target) return of(void 0);
 
-      if (card) {
-        card.status = targetColumnId;
-        const targetCol = result.find(c => c.id === targetColumnId)!;
-        targetCol.cards.unshift(card);
-        targetCol.totalCount = targetCol.cards.length;
+    const card = this.findCard(snapshot, taskId);
+    const from = snapshot.find(c => c.cards.some(x => x.id === taskId));
+    this.columns.update(cols => this.withCardMoved(cols, {
+      taskId,
+      fromColumnId: from?.id ?? targetColumnId,
+      toColumnId: targetColumnId,
+    }));
+    if (card?.backlogId) {
+      this.setLocalCompletion(card.backlogId, target.columnType === 'done');
+    }
 
-        if (targetCol.columnType === 'done' && card.backlogId) {
-          this.markBacklogDone(card.backlogId);
-        } else if (fromCol?.columnType === 'done' && targetCol.columnType !== 'done' && card.backlogId) {
-          this.unmarkBacklogDone(card.backlogId);
-        }
-      }
-
-      return result;
-    });
-
-    this.http.post(`${this.apiUrl}/api/Tasks/move-to`, { taskId, targetStatus: targetColumnId }).subscribe();
+    return this.fire(this.http.post<void>(`${this.apiUrl}/api/Tasks/move-to`, {
+      taskId, targetStatus: targetColumnId,
+    }).pipe(
+      tap({
+        error: () => this.restoreBoard(snapshot, backlogSnapshot),
+      }),
+    ));
   }
 
-  deleteTask(taskId: string): void {
+  /**
+   * Takes the card off the board. The backlog task itself stays — the server
+   * only clears its `inWeek` flag — so it reappears among the available tasks.
+   */
+  removeCardFromBoard(taskId: string): Observable<void> {
+    const snapshot = this.columns();
+    const backlogSnapshot = this.backlog();
+    const card = this.findCard(snapshot, taskId);
+
     this.columns.update(cols =>
       cols.map(col => {
-        const filtered = col.cards.filter(c => c.id !== taskId);
-        return filtered.length === col.cards.length
+        const cards = col.cards.filter(c => c.id !== taskId);
+        return cards.length === col.cards.length
           ? col
-          : { ...col, cards: filtered, totalCount: filtered.length };
+          : { ...col, cards, totalCount: cards.length };
       }),
     );
+    if (card?.backlogId) {
+      const backlogId = card.backlogId;
+      this.backlog.update(list =>
+        list.map(t => (t.id === backlogId ? { ...t, inWeek: false } : t)),
+      );
+    }
 
-    this.http.delete(`${this.apiUrl}/api/Tasks/${taskId}`).subscribe();
+    return this.fire(this.http.delete<void>(`${this.apiUrl}/api/Tasks/${taskId}`).pipe(
+      tap({
+        error: () => this.restoreBoard(snapshot, backlogSnapshot),
+      }),
+    ));
+  }
+
+  /**
+   * Starts a command now and reports its outcome to whoever is listening.
+   *
+   * Every mutation goes through here, because an HTTP observable only runs
+   * while something is subscribed — and the something is usually a dialog.
+   * Closing it a moment after pressing the button would abort the request
+   * mid-flight and leave the server without the change the user asked for.
+   * Subscribing here means the work finishes either way; the caller's own
+   * subscription only decides whether anyone is still around to be told.
+   */
+  private fire<T>(request$: Observable<T>): Observable<T> {
+    const outcome = new ReplaySubject<T>(1);
+    request$.subscribe({
+      next: value => outcome.next(value),
+      error: error => outcome.error(error),
+      complete: () => outcome.complete(),
+    });
+    return outcome.asObservable();
+  }
+
+  private findCard(cols: KanbanColumnVm[], taskId: string): TaskCardVm | undefined {
+    for (const col of cols) {
+      const card = col.cards.find(c => c.id === taskId);
+      if (card) return card;
+    }
+    return undefined;
+  }
+
+  /**
+   * The board as it looks after the move, built by card id — never by index,
+   * which belongs to whatever subset of cards the user happens to see.
+   */
+  private withCardMoved(cols: KanbanColumnVm[], event: TaskDropEvent): KanbanColumnVm[] {
+    const result = cols.map(col => ({ ...col, cards: [...col.cards] }));
+
+    let card: TaskCardVm | undefined;
+    for (const col of result) {
+      const idx = col.cards.findIndex(c => c.id === event.taskId);
+      if (idx !== -1) {
+        [card] = col.cards.splice(idx, 1);
+        break;
+      }
+    }
+    if (!card) return cols;
+
+    const target = result.find(c => c.id === event.toColumnId);
+    if (!target) return cols;
+
+    const at = (id: string | undefined, offset: number): number | null => {
+      if (!id) return null;
+      const idx = target.cards.findIndex(c => c.id === id);
+      return idx === -1 ? null : idx + offset;
+    };
+
+    const insertAt = at(event.afterTaskId, 1) ?? at(event.beforeTaskId, 0) ?? target.cards.length;
+    target.cards.splice(insertAt, 0, { ...card, status: event.toColumnId });
+
+    return result.map(col => ({ ...col, totalCount: col.cards.length }));
+  }
+
+  /** Completion owned by the server after a move — mirrored locally, not sent. */
+  private setLocalCompletion(backlogTaskId: string, isCompleted: boolean): void {
+    this.backlog.update(list =>
+      list.map(t => (t.id === backlogTaskId ? { ...t, isCompleted } : t)),
+    );
+  }
+
+  /** Puts back what the optimistic update changed, then asks the server for
+   *  the truth — the failure may have been a conflict, not a dropped request. */
+  private restoreBoard(columns: KanbanColumnVm[], backlog: BacklogTask[]): void {
+    this.columns.set(columns);
+    this.backlog.set(backlog);
+    this.loadWeeklyBoard();
+    this.loadBacklog();
   }
 
   // ── Backlog operations ──
 
-  addToWeek(backlogTaskId: string, targetColumnId?: string): void {
-    targetColumnId ??= this.columns().find(c => c.columnType === 'todo')?.id ?? this.columns()[0]?.id;
-    if (!targetColumnId) return;
+  addToWeek(backlogTaskId: string, targetColumnId?: string): Observable<void> {
+    const columnId = targetColumnId
+      ?? this.columns().find(c => c.columnType === 'todo')?.id
+      ?? this.columns()[0]?.id;
+    if (!columnId) return of(void 0);
 
     const task = this.backlog().find(t => t.id === backlogTaskId);
-    if (!task || task.inWeek) return;
+    if (!task || task.inWeek) return of(void 0);
 
     this.backlog.update(list =>
       list.map(t => (t.id === backlogTaskId ? { ...t, inWeek: true } : t)),
     );
 
-    this.http.post<{ kanbanCard: TaskCardVm }>(
+    return this.fire(this.http.post<{ kanbanCard: TaskCardVm }>(
       `${this.apiUrl}/api/Backlog/${backlogTaskId}/to-week`,
-      { targetStatus: targetColumnId },
-    ).subscribe(res => {
-      this.columns.update(cols =>
-        cols.map(col => {
-          if (col.id !== targetColumnId) return col;
-          const cards = [...col.cards, res.kanbanCard];
-          return { ...col, cards, totalCount: cards.length };
-        }),
-      );
-      this.loadBacklog();
-    });
+      { targetStatus: columnId },
+    ).pipe(
+      tap({
+        next: res => {
+          this.columns.update(cols =>
+            cols.map(col => {
+              if (col.id !== columnId) return col;
+              const cards = [...col.cards, res.kanbanCard];
+              return { ...col, cards, totalCount: cards.length };
+            }),
+          );
+          this.loadBacklog();
+        },
+        error: () => {
+          this.backlog.update(list =>
+            list.map(t => (t.id === backlogTaskId ? { ...t, inWeek: false } : t)),
+          );
+        },
+      }),
+      map(() => void 0),
+    ));
   }
 
-  removeFromWeek(backlogTaskId: string): void {
+  removeFromWeek(backlogTaskId: string): Observable<void> {
+    const snapshot = this.columns();
+    const backlogSnapshot = this.backlog();
+
     this.backlog.update(list =>
       list.map(t => (t.id === backlogTaskId ? { ...t, inWeek: false } : t)),
     );
@@ -270,62 +405,111 @@ export class TasksService {
       }),
     );
 
-    this.http.post(`${this.apiUrl}/api/Backlog/${backlogTaskId}/from-week`, {}).subscribe(res => {
-      this.loadBacklog();
-    });
+    return this.fire(this.http.post<void>(`${this.apiUrl}/api/Backlog/${backlogTaskId}/from-week`, {}).pipe(
+      tap({
+        next: () => this.loadBacklog(),
+        error: () => this.restoreBoard(snapshot, backlogSnapshot),
+      }),
+    ));
   }
 
-  toggleBacklogDone(backlogTaskId: string): void {
+  /**
+   * Flips completion from the backlog side. The server may move the card to
+   * another column to match, so both the board and the backlog are reloaded —
+   * a local guess about where the card went would be exactly that.
+   */
+  toggleBacklogDone(backlogTaskId: string): Observable<void> {
     const task = this.backlog().find(t => t.id === backlogTaskId);
-    if (!task) return;
-    const newDone = !task.isCompleted;
+    if (!task) return of(void 0);
+    const done = !task.isCompleted;
+    const backlogSnapshot = this.backlog();
 
-    this.backlog.update(list =>
-      list.map(t => (t.id === backlogTaskId ? { ...t, isCompleted: newDone } : t)),
-    );
+    this.setLocalCompletion(backlogTaskId, done);
 
-    this.http.patch(`${this.apiUrl}/api/Backlog/${backlogTaskId}/done`, { done: newDone }).subscribe();
+    return this.fire(this.http.patch<void>(
+      `${this.apiUrl}/api/Backlog/${backlogTaskId}/done`,
+      { done },
+    ).pipe(
+      tap({
+        next: () => {
+          this.loadWeeklyBoard();
+          this.loadBacklog();
+        },
+        error: () => {
+          this.backlog.set(backlogSnapshot);
+          this.loadBacklog();
+        },
+      }),
+    ));
   }
 
-  markBacklogDone(backlogTaskId: string): void {
-    this.backlog.update(list =>
-      list.map(t => (t.id === backlogTaskId ? { ...t, isCompleted: true } : t)),
-    );
+  /** `isRoutine` left out keeps whatever the task has; `false` turns the
+   *  repetition off and leaves the instance, and its origin, in place. */
+  updateBacklogTask(id: string, changes: Partial<Pick<BacklogTask, 'title' | 'description' | 'priority' | 'dueDate' | 'estimateMinutes' | 'assigneeIds' | 'progressPct' | 'isRoutine'>>): Observable<BacklogTask> {
+    const backlogSnapshot = this.backlog();
 
-    this.http.patch(`${this.apiUrl}/api/Backlog/${backlogTaskId}/done`, { done: true }).subscribe();
-  }
-
-  unmarkBacklogDone(backlogTaskId: string): void {
-    this.backlog.update(list =>
-      list.map(t => (t.id === backlogTaskId ? { ...t, isCompleted: false } : t)),
-    );
-
-    this.http.patch(`${this.apiUrl}/api/Backlog/${backlogTaskId}/done`, { done: false }).subscribe();
-  }
-
-  updateBacklogTask(id: string, changes: Partial<Pick<BacklogTask, 'title' | 'description' | 'priority' | 'dueDate' | 'estimateMinutes' | 'assigneeIds' | 'progressPct'>>): void {
     // Optimistic update
     this.backlog.update(list =>
       list.map(t => (t.id === id ? { ...t, ...changes } : t)),
     );
 
-    this.http.patch<BacklogTask>(`${this.apiUrl}/api/Backlog/${id}`, changes).subscribe({
-      next: (updated) => {
-        this.backlog.update(list =>
-          list.map(t => (t.id === id ? updated : t)),
+    return this.fire(this.http.patch<BacklogTask>(`${this.apiUrl}/api/Backlog/${id}`, changes).pipe(
+      tap({
+        next: updated => {
+          this.backlog.update(list =>
+            list.map(t => (t.id === id ? updated : t)),
+          );
+          this.loadWeeklyBoard();
+        },
+        error: () => {
+          this.backlog.set(backlogSnapshot);
+          this.loadBacklog();
+        },
+      }),
+    ));
+  }
+
+  /**
+   * A task on the board is two requests: create it in the backlog, then put it
+   * on the week. When the second one fails the first must not be repeated, so
+   * the created id is kept here and calling this again finishes the job
+   * instead of creating a twin. Abandoning the form clears it.
+   */
+  private readonly pendingBoardTaskId = signal<string | null>(null);
+
+  createTaskOnBoard(task: NewBacklogTask): Observable<void> {
+    const pending = this.pendingBoardTaskId();
+    const created$ = pending
+      ? of(pending)
+      : this.http.post<BacklogTask>(`${this.apiUrl}/api/Backlog`, this.toCreateDto(task)).pipe(
+          tap(created => {
+            this.backlog.update(list => [...list, created]);
+            this.pendingBoardTaskId.set(created.id);
+          }),
+          map(created => created.id),
         );
-        this.loadWeeklyBoard();
-      },
-      error: () => {
-        // Rollback on error — reload backlog
-        this.loadBacklog();
-      },
-    });
+
+    return this.fire(created$.pipe(
+      switchMap(id => this.addToWeek(id)),
+      tap(() => this.pendingBoardTaskId.set(null)),
+    ));
   }
 
-  /** Create a backlog task and immediately add it to the "К выполнению" column on the board */
-  createTaskOnBoard(task: Omit<BacklogTask, 'id' | 'inWeek' | 'isCompleted'> & { progressPct?: number }): void {
-    const dto = {
+  /** Forgets a half-created board task, so the next attempt starts over. */
+  discardPendingBoardTask(): void {
+    this.pendingBoardTaskId.set(null);
+  }
+
+  addBacklogTask(task: NewBacklogTask): Observable<BacklogTask> {
+    return this.fire(this.http.post<BacklogTask>(`${this.apiUrl}/api/Backlog`, this.toCreateDto(task)).pipe(
+      tap(created => this.backlog.update(list => [...list, created])),
+    ));
+  }
+
+  /** Note the asymmetry the API has: assignees are `assignee` when creating
+   *  and `assigneeIds` when editing. */
+  private toCreateDto(task: NewBacklogTask): Record<string, unknown> {
+    return {
       title: task.title,
       priority: task.priority,
       dueDate: task.dueDate || null,
@@ -333,32 +517,13 @@ export class TasksService {
       assignee: task.assigneeIds ?? [],
       description: task.description || null,
       progressPct: task.progressPct ?? null,
+      isRoutine: task.isRoutine ?? false,
     };
-    this.http.post<BacklogTask>(`${this.apiUrl}/api/Backlog`, dto).subscribe(created => {
-      this.backlog.update(list => [...list, created]);
-      // Immediately add to the board
-      this.addToWeek(created.id);
-    });
-  }
-
-  addBacklogTask(task: Omit<BacklogTask, 'id' | 'inWeek' | 'isCompleted'> & { progressPct?: number }): void {
-    const dto = {
-      title: task.title,
-      priority: task.priority,
-      dueDate: task.dueDate || null,
-      estimateMinutes: task.estimateMinutes || null,
-      assignee: task.assigneeIds ?? [],
-      description: task.description || null,
-      progressPct: task.progressPct ?? null,
-    };
-    this.http.post<BacklogTask>(`${this.apiUrl}/api/Backlog`, dto).subscribe(created => {
-      this.backlog.update(list => [...list, created]);
-    });
   }
 
   // ── Time logging ──
 
-  logTime(backlogTaskId: string, minutes: number, description?: string): void {
+  logTime(backlogTaskId: string, minutes: number, description?: string): Observable<TimeEntry> {
     // Optimistic update
     this.backlog.update(list =>
       list.map(t => t.id === backlogTaskId
@@ -366,31 +531,33 @@ export class TasksService {
         : t),
     );
 
-    this.http.post<TimeEntry>(
+    return this.fire(this.http.post<TimeEntry>(
       `${this.apiUrl}/api/Backlog/${backlogTaskId}/time-log`,
       { minutes, description: description || undefined },
-    ).subscribe({
-      next: (entry) => {
-        this.backlog.update(list =>
-          list.map(t => t.id === backlogTaskId
-            ? { ...t, timeEntries: [...(t.timeEntries ?? []), entry] }
-            : t),
-        );
-      },
-      error: () => {
-        this.backlog.update(list =>
-          list.map(t => t.id === backlogTaskId
-            ? { ...t, loggedMinutes: (t.loggedMinutes ?? 0) - minutes }
-            : t),
-        );
-      },
-    });
+    ).pipe(
+      tap({
+        next: entry => {
+          this.backlog.update(list =>
+            list.map(t => t.id === backlogTaskId
+              ? { ...t, timeEntries: [...(t.timeEntries ?? []), entry] }
+              : t),
+          );
+        },
+        error: () => {
+          this.backlog.update(list =>
+            list.map(t => t.id === backlogTaskId
+              ? { ...t, loggedMinutes: (t.loggedMinutes ?? 0) - minutes }
+              : t),
+          );
+        },
+      }),
+    ));
   }
 
-  deleteTimeEntry(backlogTaskId: string, entryId: string): void {
+  deleteTimeEntry(backlogTaskId: string, entryId: string): Observable<void> {
     const task = this.backlog().find(t => t.id === backlogTaskId);
     const entry = task?.timeEntries?.find(e => e.id === entryId);
-    if (!entry) return;
+    if (!entry) return of(void 0);
 
     this.backlog.update(list =>
       list.map(t => t.id === backlogTaskId
@@ -402,9 +569,9 @@ export class TasksService {
         : t),
     );
 
-    this.http.delete(`${this.apiUrl}/api/Backlog/${backlogTaskId}/time-log/${entryId}`).subscribe({
-      error: () => this.loadBacklog(),
-    });
+    return this.fire(this.http.delete<void>(`${this.apiUrl}/api/Backlog/${backlogTaskId}/time-log/${entryId}`).pipe(
+      tap({ error: () => this.loadBacklog() }),
+    ));
   }
 
   // ── Week operations ──
@@ -421,54 +588,31 @@ export class TasksService {
     });
   }
 
-  startNewWeek(): void {
-    const doneCol = this.columns().find(c => c.columnType === 'done');
-    const doneTasks = doneCol?.cards ?? [];
-    const completedBacklog = doneTasks
-      .filter(c => c.backlogId)
-      .map(c => this.backlog().find(t => t.id === c.backlogId))
-      .filter((t): t is BacklogTask => !!t);
-
-    const archive: WeekArchive = {
-      id: `week-${Date.now()}`,
-      label: this.currentWeekLabel(),
-      startDate: this.currentWeekStart(),
-      endDate: this.currentWeekEnd(),
-      tasks: completedBacklog,
-    };
-
-    // Add to local archives
-    this.weekArchives.update(list => [archive, ...list]);
-
-    // Clear done column cards
-    this.columns.update(cols =>
-      cols.map(col =>
-        col.columnType === 'done'
-          ? { ...col, cards: [], totalCount: 0 }
-          : col,
-      ),
-    );
-
-    // Mark completed backlog tasks as not in week
-    const doneBacklogIds = new Set(completedBacklog.map(t => t.id));
-    this.backlog.update(list =>
-      list.map(t => doneBacklogIds.has(t.id) ? { ...t, inWeek: false } : t),
-    );
-
+  /**
+   * Closes the current week and opens the next one. Everything that happens —
+   * the archive with its task snapshot, clearing finished work off the board,
+   * carrying the rest over — happens on the server; building a local archive
+   * here used to invent an entry that the next reload contradicted.
+   */
+  startNewWeek(): Observable<void> {
     const currentStart = this.currentWeekStart();
-    if (!currentStart) return;
+    if (!currentStart) return of(void 0);
 
-    const nextWeekStart = this.addDays(this.currentWeekStart(), 7);
+    const nextWeekStart = this.addDays(currentStart, 7);
     const nextWeekEnd = this.addDays(nextWeekStart, 6);
 
-    this.http.post<{ startDate: string; endDate: string }>(`${this.apiUrl}/api/Weeks/new`, {
+    return this.fire(this.http.post<{ startDate: string; endDate: string }>(`${this.apiUrl}/api/Weeks/new`, {
       startDate: nextWeekStart,
       endDate: nextWeekEnd,
-    }).subscribe(newWeek => {
-      if (newWeek?.startDate) {
-        this.currentWeekStart.set(newWeek.startDate);
-      }
-    });
+    }).pipe(
+      tap(() => {
+        this.loadCurrentWeek();
+        this.loadWeeklyBoard();
+        this.loadBacklog();
+        this.loadWeekArchives();
+      }),
+      map(() => void 0),
+    ));
   }
 
   private addDays(isoDate: string, days: number): string {
@@ -479,7 +623,7 @@ export class TasksService {
 
   // ── Column operations ──
 
-  createColumn(title: string): void {
+  createColumn(title: string): Observable<void> {
     const tempId = `temp-${Date.now()}`;
     const newColumn: KanbanColumnVm = {
       id: tempId,
@@ -493,17 +637,20 @@ export class TasksService {
     // Optimistic update
     this.columns.update(cols => [...cols, newColumn]);
 
-    this.http.post<{ id: string }>(`${this.apiUrl}/api/Columns`, { title }).subscribe({
-      next: (res) => {
-        this.columns.update(cols =>
-          cols.map(col => col.id === tempId ? { ...col, id: res.id } : col),
-        );
-      },
-      error: () => {
-        // Rollback on failure
-        this.columns.update(cols => cols.filter(col => col.id !== tempId));
-      },
-    });
+    return this.fire(this.http.post<{ id: string }>(`${this.apiUrl}/api/Columns`, { title }).pipe(
+      tap({
+        next: res => {
+          this.columns.update(cols =>
+            cols.map(col => col.id === tempId ? { ...col, id: res.id } : col),
+          );
+        },
+        error: () => {
+          // Rollback on failure
+          this.columns.update(cols => cols.filter(col => col.id !== tempId));
+        },
+      }),
+      map(() => void 0),
+    ));
   }
 
   // ── Recurring (monthly) tasks ──
@@ -513,14 +660,13 @@ export class TasksService {
       .subscribe(list => this.recurringTasks.set(list));
   }
 
-  createRecurringTask(dto: CreateRecurringTaskDto): void {
-    this.http.post<RecurringTask>(`${this.apiUrl}/api/Tasks/recurring`, dto)
-      .subscribe(created => {
-        this.recurringTasks.update(list => [...list, created]);
-      });
+  createRecurringTask(dto: CreateRecurringTaskDto): Observable<RecurringTask> {
+    return this.fire(this.http.post<RecurringTask>(`${this.apiUrl}/api/Tasks/recurring`, dto).pipe(
+      tap(created => this.recurringTasks.update(list => [...list, created])),
+    ));
   }
 
-  updateRecurringTask(id: string, dto: UpdateRecurringTaskDto): void {
+  updateRecurringTask(id: string, dto: UpdateRecurringTaskDto): Observable<RecurringTask> {
     // Optimistic update — keep a backup so we can restore on error.
     const backup = this.recurringTasks();
     this.recurringTasks.update(list => list.map(t => {
@@ -539,8 +685,8 @@ export class TasksService {
       return next;
     }));
 
-    this.http.patch<RecurringTask>(`${this.apiUrl}/api/Tasks/recurring/${id}`, dto)
-      .subscribe({
+    return this.fire(this.http.patch<RecurringTask>(`${this.apiUrl}/api/Tasks/recurring/${id}`, dto).pipe(
+      tap({
         next: updated => {
           this.recurringTasks.update(list => list.map(t => t.id === id ? updated : t));
         },
@@ -548,20 +694,20 @@ export class TasksService {
           // Rollback to the snapshot we took before the optimistic mutation.
           this.recurringTasks.set(backup);
         },
-      });
+      }),
+    ));
   }
 
   /** Convenience helper used by the checkbox: just flips `isCompleted`. */
-  toggleRecurringTaskCompleted(id: string, isCompleted: boolean): void {
-    this.updateRecurringTask(id, { isCompleted });
+  toggleRecurringTaskCompleted(id: string, isCompleted: boolean): Observable<RecurringTask> {
+    return this.updateRecurringTask(id, { isCompleted });
   }
 
-  deleteRecurringTask(id: string): void {
+  deleteRecurringTask(id: string): Observable<void> {
     const backup = this.recurringTasks();
     this.recurringTasks.update(list => list.filter(t => t.id !== id));
-    this.http.delete(`${this.apiUrl}/api/Tasks/recurring/${id}`)
-      .subscribe({
-        error: () => this.recurringTasks.set(backup),
-      });
+    return this.fire(this.http.delete<void>(`${this.apiUrl}/api/Tasks/recurring/${id}`).pipe(
+      tap({ error: () => this.recurringTasks.set(backup) }),
+    ));
   }
 }

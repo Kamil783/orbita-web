@@ -1,0 +1,165 @@
+<section class="analytics">
+  <header class="analytics__head">
+    <h2 class="analytics__title">Аналитика</h2>
+    <div class="tab-toggle">
+      @for (p of periods; track p.value) {
+        <button
+          class="tab-toggle__btn"
+          [class.tab-toggle__btn--active]="period() === p.value"
+          type="button"
+          (click)="setPeriod(p.value)"
+        >
+          {{ p.label }}
+        </button>
+      }
+    </div>
+  </header>
+
+  <div class="ledger-filters">
+    <div class="ledger-filters__field">
+      <label class="ledger-filters__label">Счёт</label>
+      <app-select
+        [options]="accountOptions()"
+        [ngModel]="accountFilter()"
+        (ngModelChange)="accountFilter.set($event)"
+        placeholder="Все счета"
+        icon="account_balance_wallet"
+      />
+    </div>
+    @if (!isSolo()) {
+      <div class="ledger-filters__field">
+        <label class="ledger-filters__label">Кто внёс</label>
+        <app-select
+          [options]="authorOptions()"
+          [ngModel]="authorFilter()"
+          (ngModelChange)="authorFilter.set($event)"
+          placeholder="Все участники"
+          icon="person"
+        />
+      </div>
+    }
+  </div>
+
+  <nav class="ledger-nav">
+    <button class="ledger-nav__btn" type="button" title="Предыдущий период" (click)="previousPeriod()">
+      <span class="material-symbols-outlined">chevron_left</span>
+      Назад
+    </button>
+    <span class="ledger-nav__label">{{ periodLabel() }}</span>
+    <button
+      class="ledger-nav__btn"
+      type="button"
+      title="Следующий период"
+      [disabled]="offset() >= 0"
+      (click)="nextPeriod()"
+    >
+      Вперёд
+      <span class="material-symbols-outlined">chevron_right</span>
+    </button>
+  </nav>
+
+  @if (loading()) {
+    <p class="analytics__empty" aria-live="polite">Загрузка…</p>
+  } @else if (error()) {
+    <p class="dialog__error" role="alert">
+      <span class="material-symbols-outlined">error</span>
+      {{ error() }}
+    </p>
+  } @else if (!hasData()) {
+    <p class="analytics__empty">За этот период доходов и расходов нет.</p>
+  }
+  @if (hasData()) {
+    <div class="analytics__totals">
+      <div class="total">
+        <span class="total__label">Доходы</span>
+        <span class="total__value total__value--income">{{ formatRub(income()) }}</span>
+      </div>
+      <div class="total">
+        <span class="total__label">Расходы</span>
+        <span class="total__value total__value--expense">{{ formatRub(expense()) }}</span>
+      </div>
+      <div class="total">
+        <span class="total__label">Разница</span>
+        <span class="total__value" [class.total__value--expense]="net() < 0">
+          {{ formatRub(net()) }}
+        </span>
+      </div>
+    </div>
+
+    @if (caveats().length > 0) {
+      <ul class="analytics__caveats">
+        @for (note of caveats(); track note) {
+          <li>{{ note }}</li>
+        }
+      </ul>
+    }
+
+    <div class="analytics__chart">
+      <span class="analytics__chart-note">{{ bucketNote() }}</span>
+      <canvas #flowChart></canvas>
+    </div>
+
+    <button class="ledger-detail" type="button" (click)="openFlowDetails()">
+      <span class="material-symbols-outlined">receipt_long</span>
+      Операции за период
+    </button>
+
+    @if (topCategories().length > 0) {
+      <div class="analytics__chart analytics__chart--categories">
+        <canvas #categoryChart></canvas>
+      </div>
+      <div class="breakdown">
+        <h3 class="breakdown__title">Расходы по категориям</h3>
+        <ul class="breakdown__list">
+          @for (c of topCategories(); track c.id) {
+            <li class="breakdown__row">
+              <span class="breakdown__dot" [style.background]="c.color"></span>
+              <span class="breakdown__label">
+                <button
+                  class="breakdown__name"
+                  type="button"
+                  title="Показать операции категории"
+                  (click)="openCategory(c.id)"
+                >
+                  {{ c.name }}
+                </button>
+                @if (c.id && categoryById().get(c.id); as category) {
+                  <button
+                    class="breakdown__edit"
+                    type="button"
+                    title="Изменить категорию"
+                    (click)="editCategory.emit(category)"
+                  >
+                    <span class="material-symbols-outlined">edit</span>
+                  </button>
+                }
+              </span>
+              <span class="breakdown__bar">
+                <span
+                  class="breakdown__fill"
+                  [style.width.%]="c.share"
+                  [style.background]="c.color"
+                ></span>
+              </span>
+              <span class="breakdown__share">{{ c.share }}%</span>
+              <span class="breakdown__value">{{ formatRub(c.expenseRub) }}</span>
+            </li>
+          }
+        </ul>
+      </div>
+    }
+  }
+</section>
+
+@if (detailQuery(); as query) {
+  <app-modal-overlay size="lg" (close)="detailQuery.set(null)">
+    <h3 class="dialog__title">{{ detailTitle() }}</h3>
+    <p class="dialog__desc">{{ periodLabel() }}</p>
+    <app-operations-list [initialQuery]="query" />
+    <div class="dialog__actions">
+      <button class="dialog__btn dialog__btn--secondary" type="button" (click)="detailQuery.set(null)">
+        Закрыть
+      </button>
+    </div>
+  </app-modal-overlay>
+}

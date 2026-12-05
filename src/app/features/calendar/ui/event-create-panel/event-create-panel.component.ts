@@ -87,11 +87,13 @@ export class EventCreatePanelComponent {
     this.cancel.emit();
   }
 
-  onBackdropClick(): void {
-    this.cancel.emit();
-  }
-
-  onPanelClick(event: MouseEvent): void {
-    event.stopPropagation();
+  /**
+   * Only the backdrop itself closes the panel. The panel used to swallow
+   * clicks with `stopPropagation()`, which also kept them from reaching
+   * `document`, so the selects and date pickers inside it never closed on a
+   * click beside them.
+   */
+  onOverlayClick(event: MouseEvent): void {
+    if (event.target === event.currentTarget) this.cancel.emit();
   }
 }

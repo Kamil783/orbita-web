@@ -15,9 +15,13 @@ import { ConfirmDialogComponent } from '../../shared/ui/confirm-dialog/confirm-d
 import { DatePickerComponent } from '../../shared/ui/date-picker/date-picker.component';
 import { SelectComponent, SelectOption } from '../../shared/ui/select/select.component';
 import { AvatarPipe } from '../../shared/ui/avatar-pipe/avatar.pipe';
+import { SearchFieldComponent } from '../../shared/ui/search-field/search-field.component';
+import { matchesSearch, normalizeSearch } from '../../shared/data/search.util';
 import { FinanceService } from '../../features/finance/data/finance.service';
 import { NotificationService } from '../../features/notifications/data/notification.service';
 import { UserService, User } from '../../features/user/data/user.service';
+import { formatKopecks, parsePositiveKopecks } from '../../features/money/data/money.util';
+import { CategoriesService } from '../../features/categories/data/categories.service';
 import {
   PlannedPurchase,
   PlannedPurchaseAssigneeKind,
@@ -77,12 +81,14 @@ const DOW_SHORT = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
     DatePickerComponent,
     SelectComponent,
     AvatarPipe,
+    SearchFieldComponent,
   ],
   templateUrl: './finance-plan-page.component.html',
   styleUrl: './finance-plan-page.component.scss',
 })
 export class FinancePlanPageComponent implements OnInit {
   private readonly financeService = inject(FinanceService);
+  private readonly categoriesService = inject(CategoriesService);
   private readonly notifications = inject(NotificationService);
   private readonly userService = inject(UserService);
   private readonly router = inject(Router);
@@ -91,7 +97,7 @@ export class FinancePlanPageComponent implements OnInit {
 
   // ─── Source data ───
   readonly purchases = this.financeService.plannedPurchases;
-  readonly categories = this.financeService.categories;
+  readonly categories = this.categoriesService.categories;
   readonly members = this.userService.members;
 
   // ─── View state ───
@@ -104,6 +110,9 @@ export class FinancePlanPageComponent implements OnInit {
   readonly assigneeFilter = signal<string>('');     // user id, '' = all
   readonly categoryFilter = signal<string>('');     // category id, '' = all
   readonly directionFilter = signal<'all' | PlannedPurchaseDirection>('all');
+  /** Search box in the filters row. Narrows the month on screen — it never
+   * jumps to another month, so what it hides is what was just visible. */
+  readonly searchTerm = signal('');
 
   // ─── Dialog state ───
   readonly showFormDialog = signal(false);
@@ -147,10 +156,12 @@ export class FinancePlanPageComponent implements OnInit {
   readonly breakdownStatus = signal<'all' | 'bought' | 'planned'>('all');
 
   readonly breakdownStatusOptions: SelectOption[] = [
-    { value: 'all', label: 'Все (план + купленные)' },
     { value: 'bought', label: 'Только купленные' },
     { value: 'planned', label: 'Только запланированные' },
   ];
+
+  /** No value stands for «all», which the select shows as its placeholder. */
+  readonly breakdownStatusValue = computed(() => this.breakdownStatus() === 'all' ? '' : this.breakdownStatus());
 
   // ─── Computed ───
 
@@ -158,18 +169,23 @@ export class FinancePlanPageComponent implements OnInit {
     `${MONTHS_FULL[this.viewMonth()]} ${this.viewYear()}`,
   );
 
+  // «Все …» is the select's own empty option, shown from the placeholder, so
+  // these lists hold only the real choices — the same shape the assignee and
+  // category filters below already have.
   readonly statusFilterOptions: SelectOption[] = [
-    { value: 'all', label: 'Все статусы' },
     { value: 'planned', label: 'Запланировано' },
     { value: 'bought', label: 'Куплено' },
     { value: 'cancelled', label: 'Отменено' },
   ];
 
   readonly directionFilterOptions: SelectOption[] = [
-    { value: 'all', label: 'Доходы и расходы' },
     { value: 'expense', label: 'Только расходы' },
     { value: 'income', label: 'Только доходы' },
   ];
+
+  /** What the two selects above show: no value stands for «all». */
+  readonly statusFilterValue = computed(() => this.statusFilter() === 'all' ? '' : this.statusFilter());
+  readonly directionFilterValue = computed(() => this.directionFilter() === 'all' ? '' : this.directionFilter());
 
   readonly assigneeOptions = computed<SelectOption[]>(() => [
     { value: '', label: 'Любой исполнитель' },
@@ -208,10 +224,13 @@ export class FinancePlanPageComponent implements OnInit {
     const assignee = this.assigneeFilter();
     const category = this.categoryFilter();
     const direction = this.directionFilter();
+    const term = normalizeSearch(this.searchTerm());
+    const categoryNames = new Map(this.categories().map(c => [c.id, c.name]));
 
     return this.purchases().filter(p => {
       const [y, m] = p.date.split('-').map(Number);
       if (y !== year || m - 1 !== month) return false;
+      if (!matchesSearch(term, p.title, p.note, p.categoryId ? categoryNames.get(p.categoryId) : null)) return false;
       if (status !== 'all' && p.status !== status) return false;
       if (direction !== 'all' && p.direction !== direction) return false;
       // Assignee filter: '' = any, 'unassigned' = no kind, 'team' = team kind,
@@ -299,7 +318,8 @@ export class FinancePlanPageComponent implements OnInit {
     () => this.statusFilter() !== 'all'
       || this.directionFilter() !== 'all'
       || !!this.assigneeFilter()
-      || !!this.categoryFilter(),
+      || !!this.categoryFilter()
+      || !!normalizeSearch(this.searchTerm()),
   );
 
   readonly groups = computed<DayGroup[]>(() => {
@@ -472,9 +492,7 @@ export class FinancePlanPageComponent implements OnInit {
 
   ngOnInit(): void {
     this.financeService.loadPlannedPurchases();
-    if (!this.financeService.categories().length) {
-      this.financeService.loadCategories();
-    }
+    this.categoriesService.loadOnce();
     if (!this.userService.members().length) {
       this.userService.loadMembers();
     }
@@ -521,10 +539,11 @@ export class FinancePlanPageComponent implements OnInit {
     this.assigneeFilter.set('');
     this.categoryFilter.set('');
     this.directionFilter.set('all');
+    this.searchTerm.set('');
   }
 
   setStatusFilter(value: string): void {
-    this.statusFilter.set(value as StatusFilter);
+    this.statusFilter.set((value || 'all') as StatusFilter);
   }
 
   // ─── Detail dialog ───
@@ -623,7 +642,7 @@ export class FinancePlanPageComponent implements OnInit {
   }
 
   setBreakdownStatus(value: string): void {
-    this.breakdownStatus.set(value as 'all' | 'bought' | 'planned');
+    this.breakdownStatus.set((value || 'all') as 'all' | 'bought' | 'planned');
   }
 
   // ─── Form dialog ───
@@ -674,7 +693,7 @@ export class FinancePlanPageComponent implements OnInit {
   }
 
   setDirectionFilter(value: string): void {
-    this.directionFilter.set(value as 'all' | PlannedPurchaseDirection);
+    this.directionFilter.set((value || 'all') as 'all' | PlannedPurchaseDirection);
   }
 
   closeFormDialog(): void {
@@ -686,10 +705,8 @@ export class FinancePlanPageComponent implements OnInit {
     const title = this.formTitle.trim();
     if (!title) return;
     if (!this.formDate) return;
-    const val = parseFloat(this.formAmount.replace(',', '.'));
-    if (!Number.isFinite(val) || val <= 0) return;
-
-    const amount = Math.round(val * 100);
+    const amount = parsePositiveKopecks(this.formAmount);
+    if (amount === null) return;
     const categoryId = this.formCategoryId || null;
     const note = this.formNote.trim();
     const editingId = this.editingId();
@@ -713,13 +730,8 @@ export class FinancePlanPageComponent implements OnInit {
     const direction = this.formDirection;
     const isIncome = direction === 'income';
 
-    // Parse actualAmount: empty → null (not realised), otherwise kopecks.
-    let actualAmount: number | null = null;
-    const actualRaw = this.formActualAmount.replace(',', '.').trim();
-    if (actualRaw !== '') {
-      const av = parseFloat(actualRaw);
-      if (Number.isFinite(av) && av > 0) actualAmount = Math.round(av * 100);
-    }
+    // actualAmount: empty or non-positive → null (not realised yet).
+    const actualAmount = parsePositiveKopecks(this.formActualAmount);
 
     if (editingId) {
       this.financeService.updatePlannedPurchase(editingId, {
@@ -802,13 +814,8 @@ export class FinancePlanPageComponent implements OnInit {
     const row = this.markBoughtRow();
     if (!row) return;
 
-    // Parse the actual amount; fall back to plan if empty/invalid.
-    const raw = this.markBoughtAmountInput.replace(',', '.').trim();
-    let actual = row.amount;
-    if (raw !== '') {
-      const v = parseFloat(raw);
-      if (Number.isFinite(v) && v > 0) actual = Math.round(v * 100);
-    }
+    // Actual amount; falls back to the planned one when empty or invalid.
+    const actual = parsePositiveKopecks(this.markBoughtAmountInput) ?? row.amount;
 
     this.financeService.updatePlannedPurchase(row.id, {
       ...this.preservedPatch(row),
@@ -885,10 +892,7 @@ export class FinancePlanPageComponent implements OnInit {
   // ─── Helpers ───
 
   formatRub(kopecks: number): string {
-    const abs = Math.abs(kopecks);
-    const rub = Math.floor(abs / 100);
-    const kop = abs % 100;
-    return rub.toLocaleString('ru-RU') + ',' + kop.toString().padStart(2, '0') + ' ₽';
+    return formatKopecks(kopecks, 'never');
   }
 
   formatDayHeading(group: DayGroup): string {

@@ -1,5 +1,5 @@
 <app-app-shell>
-  <app-topbar [title]="title" placeholder="Поиск...">
+  <app-topbar [title]="title">
     <!-- Tab toggle -->
     <div topbar-left-extra class="tab-toggle">
       <button
@@ -33,6 +33,12 @@
         </div>
 
         <div class="week-bar__actions">
+          <app-search-field
+            class="week-bar__search"
+            placeholder="Поиск задач..."
+            [(value)]="searchTerm"
+          />
+
           <div class="recurring-wrap" #recurringWrap>
             <button
               class="week-bar__btn"
@@ -155,7 +161,11 @@
                         Отмена
                       </button>
                     }
-                    <button type="submit" class="recurring-form__btn recurring-form__btn--primary">
+                    <button
+                      type="submit"
+                      class="recurring-form__btn recurring-form__btn--primary"
+                      [disabled]="recurringPending()"
+                    >
                       {{ recurringEditingId() ? 'Сохранить' : 'Добавить' }}
                     </button>
                   </div>
@@ -193,19 +203,21 @@
 @if (showCreatePanel()) {
   <app-task-create-panel
     [assignees]="assigneeOptions()"
+    [pending]="savingTask()"
     (save)="onSaveTask($event)"
     (cancel)="onCancelCreate()"
   />
 }
 
-@if (deleteTaskId()) {
+@if (removeCardId()) {
   <app-confirm-dialog
-    title="Удалить задачу"
-    message="Вы уверены, что хотите удалить эту задачу? Это действие нельзя отменить."
-    confirmText="Удалить"
+    title="Убрать с доски"
+    message="Задача вернётся в бэклог и останется доступной — с доски исчезнет только карточка."
+    confirmText="Убрать"
     cancelText="Отмена"
-    (confirm)="onConfirmDelete()"
-    (cancel)="onCancelDelete()"
+    [pending]="removingCard()"
+    (confirm)="onConfirmRemoveCard()"
+    (cancel)="onCancelRemoveCard()"
   />
 }
 
@@ -233,9 +245,10 @@
 @if (showNewWeekConfirm()) {
   <app-confirm-dialog
     title="Новая неделя"
-    message="Задачи из колонки «Готово» будут архивированы. Начать новую неделю?"
+    message="Прошлая неделя уйдёт в архив целиком — и завершённые задачи, и перенесённые. Начать новую неделю?"
     confirmText="Начать"
     cancelText="Отмена"
+    [pending]="startingWeek()"
     (confirm)="onConfirmNewWeek()"
     (cancel)="showNewWeekConfirm.set(false)"
   />
@@ -243,6 +256,7 @@
 
 @if (showColumnCreateDialog()) {
   <app-column-create-dialog
+    [pending]="savingColumn()"
     (save)="onSaveColumn($event)"
     (cancel)="onCancelColumnCreate()"
   />

@@ -65,8 +65,8 @@
 
 .field__input {
   width: 100%;
-  background: var(--surface-input);
-  border: 1px solid var(--border-color);
+  background: var(--control-bg);
+  border: 1px solid var(--control-border);
   border-radius: 10px;
   font-size: 14px;
   padding: 10px 14px;
@@ -87,15 +87,6 @@
 .field__textarea {
   resize: none;
   line-height: 1.5;
-}
-
-.field__checkbox {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 14px;
-  color: var(--text-main);
-  cursor: pointer;
 }
 
 /* ── Делаем "Описание" растягивающимся ── */
@@ -196,8 +187,8 @@
   width: 100%;
   height: 42px;
   padding: 10px 14px;
-  background: var(--surface-input);
-  border: 1px solid var(--border-color);
+  background: var(--control-bg);
+  border: 1px solid var(--control-border);
   border-radius: 10px;
   cursor: pointer;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
@@ -325,12 +316,6 @@
 }
 
 /* ── Date picker alignment with other inputs ── */
-:host ::ng-deep app-date-picker .dp__input {
-  height: 42px;
-  padding: 0 14px;
-  background: var(--surface-input);
-}
-
 /* ── Estimate input ── */
 .estimate-input {
   display: flex;
@@ -338,8 +323,8 @@
   gap: 6px;
   height: 42px;
   padding: 0 14px;
-  background: var(--surface-input);
-  border: 1px solid var(--border-color);
+  background: var(--control-bg);
+  border: 1px solid var(--control-border);
   border-radius: 10px;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
   box-sizing: border-box;

@@ -1,0 +1,80 @@
+<div class="summary-bar">
+  <div class="summary-bar__item">
+    <div class="summary-bar__top">
+      <span class="material-symbols-outlined summary-bar__icon">account_balance_wallet</span>
+      <span class="summary-bar__label">Общий баланс</span>
+    </div>
+    <p class="summary-bar__value">{{ formatRub(balance()) }}</p>
+    @if (balanceTrend(); as trend) {
+      @if (trend.canCompare && trend.changeRub !== null) {
+        <span class="summary-bar__trend"
+          [class.summary-bar__trend--up]="trend.changeRub >= 0"
+          [class.summary-bar__trend--down]="trend.changeRub < 0"
+          title="Изменение относительно снимка баланса в текущем месяце, включая изменение курсов валют.">
+          {{ formatTrendRub(trend.changeRub) }}
+          @if (trend.changePercent !== null) { ({{ formatPercent(trend.changePercent) }}) }
+        </span>
+      }
+    }
+    @if (missingBalanceRates(); as missing) {
+      <span class="summary-bar__caveat">
+        <span class="material-symbols-outlined">info</span>
+        Без курса: {{ missing }} — не вошли в итог
+      </span>
+    }
+  </div>
+
+  <div class="summary-bar__divider"></div>
+
+  <div class="summary-bar__item">
+    <div class="summary-bar__top">
+      <span class="material-symbols-outlined summary-bar__icon summary-bar__icon--accent">payments</span>
+      <span class="summary-bar__label">Расходы за месяц</span>
+    </div>
+    <p class="summary-bar__value">{{ formatRub(monthlySpend()) }}</p>
+    <div class="summary-bar__split">
+      <span class="summary-bar__split-item">
+        <span class="material-symbols-outlined summary-bar__split-icon summary-bar__split-icon--personal">person</span>
+        Личные: {{ formatRub(monthlySpendPersonal()) }}
+      </span>
+      <span class="summary-bar__split-item">
+        <span class="material-symbols-outlined summary-bar__split-icon summary-bar__split-icon--shared">group</span>
+        Общие: {{ formatRub(monthlySpendShared()) }}
+      </span>
+      @if (!isSolo()) {
+        <span class="summary-bar__split-item">
+          <span class="material-symbols-outlined summary-bar__split-icon summary-bar__split-icon--team">groups</span>
+          Командные: {{ formatRub(monthlySpendTeam()) }}
+        </span>
+      }
+    </div>
+    @if (unvaluedCount(); as missing) {
+      <span class="summary-bar__caveat">
+        <span class="material-symbols-outlined">info</span>
+        {{ missing }} операций без курса не вошли в сумму
+      </span>
+    }
+    @if (monthlyLimitStatus().hasLimit) {
+      <div class="summary-bar__limit">
+        <div class="summary-bar__limit-bar">
+          <div
+            class="summary-bar__limit-fill"
+            [class.summary-bar__limit-fill--over]="monthlyLimitStatus().isOver"
+            [style.width.%]="monthlyLimitStatus().barPercent"
+          ></div>
+        </div>
+        <span
+          class="summary-bar__trend"
+          [class.summary-bar__trend--up]="!monthlyLimitStatus().isOver"
+          [class.summary-bar__trend--down]="monthlyLimitStatus().isOver"
+        >
+          <span class="material-symbols-outlined">{{ monthlyLimitStatus().isOver ? 'warning' : 'check_circle' }}</span>
+          {{ monthlyLimitStatus().isOver
+            ? 'Превышен на ' + formatRub(monthlyLimitStatus().diff)
+            : 'Осталось ' + formatRub(monthlyLimitStatus().diff)
+          }}
+        </span>
+      </div>
+    }
+  </div>
+</div>

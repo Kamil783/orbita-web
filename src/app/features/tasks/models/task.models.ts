@@ -19,6 +19,11 @@ export interface TaskCardVm {
   estimateMinutes?: number;
   /** Time already logged against the task in minutes (from backlog). */
   loggedMinutes?: number;
+  /**
+   * Whether the task repeats. The weekly-board endpoint does not carry it —
+   * the page joins it in from the backlog task behind `backlogId`.
+   */
+  isRoutine?: boolean;
 }
 
 /** Роль колонки на доске. Дефолтные три — всегда присутствуют, custom — пользовательские */
@@ -60,7 +65,28 @@ export interface BacklogTask {
   progressPct?: number;
   /** Labels of weeks this task has been assigned to (e.g. ["17 марта — 23 марта", "24 марта — 30 марта"]) */
   weekLabels?: string[];
+  /**
+   * Whether closing a week creates the next copy of this task.
+   *
+   * The copy is made by the server, never here: closing the week archives
+   * this instance with everything it accumulated and puts a fresh one in the
+   * backlog. A routine task that is not on the board when the week closes
+   * simply does not repeat that week.
+   */
+  isRoutine: boolean;
+  /** The instance this one grew out of; null when a person created it. */
+  routineSourceTaskId: string | null;
+  /** The week whose closing created this instance; null for the first one. */
+  routineSourceWeekId: string | null;
 }
+
+/** Everything needed to create a backlog task; the server owns the rest. */
+export type NewBacklogTask =
+  Omit<BacklogTask, 'id' | 'inWeek' | 'isCompleted' | 'isRoutine' | 'routineSourceTaskId' | 'routineSourceWeekId'> & {
+    progressPct?: number;
+    /** Left out means a one-off task: the server defaults it to false. */
+    isRoutine?: boolean;
+  };
 
 export interface TasksFilterItemVm {
   id: string;
@@ -84,14 +110,26 @@ export interface TaskCreatePayload {
   description: string;
   trackProgress: boolean;
   estimateMinutes?: number;
+  isRoutine: boolean;
 }
 
+/**
+ * A drag-and-drop move, described by its neighbour rather than by an index.
+ *
+ * The board can be filtered, so the indices the drag library reports count
+ * only the cards on screen — they mean nothing in the full team column. An
+ * anchor card does: the server finds it in the column and inserts next to it.
+ * Neither anchor is set when the card lands where no other card is visible;
+ * then the move appends to the end of the full column.
+ */
 export interface TaskDropEvent {
   taskId: string;
   fromColumnId: string;
   toColumnId: string;
-  fromIndex: number;
-  toIndex: number;
+  /** Card the dragged one landed in front of. */
+  beforeTaskId?: string;
+  /** Card it landed behind. At most one anchor is set. */
+  afterTaskId?: string;
 }
 
 export interface WeekArchive {
@@ -99,7 +137,17 @@ export interface WeekArchive {
   label: string;
   startDate: string;
   endDate: string;
+  /**
+   * Both finished and carried-over work of that week — tell them apart by
+   * `isCompleted`, which is frozen as it was when the week closed.
+   */
   tasks: BacklogTask[];
+  /**
+   * Whether the week was closed with a task snapshot. Weeks closed before
+   * snapshots existed report `false`: their rows are the tasks as they are
+   * today, not as they were, so the historical state is unknown.
+   */
+  isSnapshot: boolean;
 }
 
 export interface WeeklyCapacity {

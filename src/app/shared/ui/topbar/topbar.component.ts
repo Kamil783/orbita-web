@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, Input, inject, signal } from '@angular/core';
+import { Component, ElementRef, HostListener, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { UserService } from '../../../features/user/data/user.service';
 import { NotificationService } from '../../../features/notifications/data/notification.service';
@@ -13,8 +13,7 @@ import { ThemeService } from '../../data/theme.service';
   styleUrl: './topbar.component.scss',
 })
 export class TopbarComponent {
-  @Input() title = '';
-  @Input() placeholder = 'Поиск...';
+  readonly title = input('');
 
   protected readonly userService = inject(UserService);
   protected readonly notificationService = inject(NotificationService);

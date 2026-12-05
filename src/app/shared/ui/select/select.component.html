@@ -19,6 +19,16 @@
   <!-- Options dropdown -->
   @if (isOpen()) {
     <div class="sel__dropdown">
+      @if (showEmptyOption()) {
+        <button
+          class="sel__option sel__option--empty"
+          [class.sel__option--selected]="!selectedValue()"
+          type="button"
+          (click)="selectEmpty()"
+        >
+          {{ placeholder() }}
+        </button>
+      }
       @for (opt of options(); track opt.value) {
         <button
           class="sel__option"

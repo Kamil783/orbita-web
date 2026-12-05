@@ -33,6 +33,8 @@ const REFRESH_TOKEN_KEY = 'refresh_token';
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly apiUrl = environment.apiUrl;
+  private readonly _userId = signal<string | null>(null);
+  readonly userId = this._userId.asReadonly();
   private readonly _isLoggedIn = signal(false);
 
   readonly isLoggedIn = this._isLoggedIn.asReadonly();
@@ -78,6 +80,7 @@ export class AuthService {
 
   logout(): void {
     this.accessToken = null;
+    this._userId.set(null);
     localStorage.removeItem(REFRESH_TOKEN_KEY);
     this._isLoggedIn.set(false);
     this.userService.clear();
@@ -101,6 +104,8 @@ export class AuthService {
       throw new Error('Received invalid access token');
     }
     this.accessToken = res.accessToken;
+    const subject = this.decodeToken(res.accessToken)?.['sub'];
+    this._userId.set(typeof subject === 'string' ? subject : null);
     localStorage.setItem(REFRESH_TOKEN_KEY, res.refreshToken);
     this._isLoggedIn.set(true);
   }

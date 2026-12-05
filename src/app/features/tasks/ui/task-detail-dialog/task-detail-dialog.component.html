@@ -117,6 +117,21 @@
           </div>
         </div>
 
+        <div class="field">
+          <label class="field__checkbox">
+            <input
+              type="checkbox"
+              [checked]="editIsRoutine"
+              (change)="editIsRoutine = $any($event.target).checked"
+            />
+            <span>Рутинная задача</span>
+          </label>
+          <p class="field__note">
+            При закрытии недели задача уйдёт в архив, а в бэклоге появится её новый
+            экземпляр. Повторится только то, что стояло на доске.
+          </p>
+        </div>
+
         @if (editProgress() !== null) {
           <div class="field">
             <label class="field__label">Прогресс: {{ editProgress() }}%</label>
@@ -134,8 +149,10 @@
       </div>
 
       <footer class="dialog__footer">
-        <button class="btn btn--primary" type="button" (click)="saveEdit()">Сохранить</button>
-        <button class="btn btn--secondary" type="button" (click)="cancelEdit()">Отмена</button>
+        <button class="btn btn--primary" type="button" [disabled]="savingEdit()" (click)="saveEdit()">
+          {{ savingEdit() ? 'Сохраняем…' : 'Сохранить' }}
+        </button>
+        <button class="btn btn--secondary" type="button" [disabled]="savingEdit()" (click)="cancelEdit()">Отмена</button>
       </footer>
     } @else {
       <!-- View mode -->
@@ -275,8 +292,14 @@
                 placeholder="Комментарий"
                 (keydown.enter)="submitTimeLog()"
               />
-              <button class="time-section__submit" type="button" (click)="submitTimeLog()" title="Списать">
-                <span class="material-symbols-outlined">add</span>
+              <button
+                class="time-section__submit"
+                type="button"
+                [disabled]="loggingTime()"
+                (click)="submitTimeLog()"
+                title="Списать"
+              >
+                <span class="material-symbols-outlined">{{ loggingTime() ? 'hourglass_empty' : 'add' }}</span>
               </button>
             </div>
 

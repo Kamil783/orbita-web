@@ -1,4 +1,4 @@
-<app-modal-overlay (close)="cancel.emit()">
+<app-modal-overlay (close)="pending() ? null : cancel.emit()">
   <div class="dialog__icon">
     <span class="material-symbols-outlined">view_column</span>
   </div>
@@ -16,16 +16,16 @@
   />
 
   <div class="dialog__actions">
-    <button class="btn btn--secondary" type="button" (click)="onCancel()">
+    <button class="btn btn--secondary" type="button" [disabled]="pending()" (click)="onCancel()">
       Отмена
     </button>
     <button
       class="btn btn--primary"
       type="button"
-      [disabled]="!columnName().trim()"
+      [disabled]="pending() || !columnName().trim()"
       (click)="onSave()"
     >
-      Сохранить
+      {{ pending() ? 'Сохраняем…' : 'Сохранить' }}
     </button>
   </div>
 </app-modal-overlay>
