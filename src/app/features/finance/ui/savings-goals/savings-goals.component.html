@@ -163,19 +163,22 @@
 
 <!-- ═══ Dialog: Закрыть цель ═══ -->
 @if (showDeleteDialog()) {
-  <app-modal-overlay (close)="showDeleteDialog.set(false)">
+  <app-modal-overlay (close)="!deletePending() && showDeleteDialog.set(false)">
     <div class="dialog__icon-circle dialog__icon-circle--red">
       <span class="material-symbols-outlined">delete</span>
     </div>
     <h3 class="dialog__title">Закрыть цель</h3>
-    <p class="dialog__desc">Вы уверены, что хотите закрыть цель «{{ deleteName }}»?</p>
+    <p class="dialog__desc">Закрыть цель «{{ deleteName }}» вместе с её счётом? Сначала снимите все накопления. История операций сохранится в архиве.</p>
+    @if (deleteError()) {
+      <p class="dialog__desc" role="alert">{{ deleteError() }}</p>
+    }
 
     <div class="dialog__actions">
-      <button class="dialog__btn dialog__btn--secondary" type="button" (click)="showDeleteDialog.set(false)">
+      <button class="dialog__btn dialog__btn--secondary" type="button" [disabled]="deletePending()" (click)="showDeleteDialog.set(false)">
         Отмена
       </button>
-      <button class="dialog__btn dialog__btn--danger" type="button" (click)="confirmDelete()">
-        Закрыть цель
+      <button class="dialog__btn dialog__btn--danger" type="button" [disabled]="deletePending()" (click)="confirmDelete()">
+        {{ deletePending() ? 'Закрываем…' : 'Закрыть цель' }}
       </button>
     </div>
   </app-modal-overlay>

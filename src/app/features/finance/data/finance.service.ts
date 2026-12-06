@@ -150,17 +150,15 @@ export class FinanceService {
       });
   }
 
-  deleteSavingsGoal(id: string): void {
-    const backup = this.savingsGoals();
-
-    this.savingsGoals.update(list => list.filter(g => g.id !== id));
-
+  deleteSavingsGoal(id: string, onSuccess: () => void, onError: (message: string) => void): void {
     this.http.delete(`${this.apiUrl}/api/Finance/savings-goals/${id}`)
       .subscribe({
-        next: () => this.refreshLedger(),
-        error: () => {
-          this.savingsGoals.set(backup);
+        next: () => {
+          this.savingsGoals.update(list => list.filter(g => g.id !== id));
+          this.refreshLedger();
+          onSuccess();
         },
+        error: err => onError(err.error?.detail ?? err.error?.message ?? 'Не удалось закрыть цель. Попробуйте ещё раз.'),
       });
   }
 
