@@ -1,6 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { environment } from '../../../../environments/environment';
+import { describeHttpError } from '../../../shared/data/http-error.util';
 import {
   Account,
   BalanceSnapshot,
@@ -147,13 +148,19 @@ export class AccountsService {
 
   // ─── Account CRUD ───
 
-  createAccount(dto: CreateAccountDto, onSuccess?: (created: Account) => void): void {
-    this.http.post<Account>(`${this.apiUrl}/api/Accounts`, dto)
-      .subscribe(created => {
+  createAccount(
+    dto: CreateAccountDto,
+    onSuccess?: (created: Account) => void,
+    onError?: (message: string) => void,
+  ): void {
+    this.http.post<Account>(`${this.apiUrl}/api/Accounts`, dto).subscribe({
+      next: created => {
         this.accounts.update(list => [...list, created]);
         this.loadTotal();
         onSuccess?.(created);
-      });
+      },
+      error: err => onError?.(messageOf(err)),
+    });
   }
 
   /**
@@ -186,7 +193,7 @@ export class AccountsService {
     });
   }
 
-  deleteAccount(id: string, onError?: (message: string) => void): void {
+  deleteAccount(id: string, onError?: (message: string) => void, onSuccess?: () => void): void {
     const backup = this.accounts();
     this.accounts.update(list => list.filter(a => a.id !== id));
 
@@ -195,6 +202,7 @@ export class AccountsService {
         this.loadTotal();
         // Only accounts without history can be deleted.
         this.revision.update(v => v + 1);
+        onSuccess?.();
       },
       error: err => {
         this.accounts.set(backup);
@@ -342,8 +350,7 @@ function toParams(query: TransactionQuery): Record<string, string> {
   return params;
 }
 
-/** The server's problem-details message, or a generic fallback. */
+/** Русское объяснение отказа — см. `describeHttpError`. */
 function messageOf(err: unknown): string {
-  const body = (err as { error?: { detail?: string; title?: string; message?: string } })?.error;
-  return body?.detail || body?.title || body?.message || 'Не удалось выполнить операцию';
+  return describeHttpError(err, 'Счёт или операция успели измениться — обновите страницу');
 }

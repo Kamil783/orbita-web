@@ -120,7 +120,7 @@ export class ShoppingListsComponent {
   // ─── Card actions ───
 
   togglePin(list: ShoppingList): void {
-    this.financeService.updateShoppingList(list.id, { pinned: !list.pinned }, undefined, message => this.toast('Не удалось закрепить список', message));
+    this.financeService.updateShoppingList(list.id, { pinned: !list.pinned }, undefined, message => this.notifications.showError('Не удалось закрепить список', message));
   }
 
   // ─── Detail dialog ───
@@ -138,7 +138,7 @@ export class ShoppingListsComponent {
   }
 
   toggleItem(listId: string, itemId: string): void {
-    this.financeService.toggleShoppingListItem(listId, itemId, message => this.toast('Не удалось изменить оплату', message));
+    this.financeService.toggleShoppingListItem(listId, itemId, message => this.notifications.showError('Не удалось изменить оплату', message));
   }
 
   removeItem(listId: string, itemId: string): void {
@@ -241,7 +241,7 @@ export class ShoppingListsComponent {
     this.financeService.updateShoppingList(this.editId(),
       { name, accountId: this.editAccountId === 'none' ? null : this.editAccountId },
       () => { this.editPending.set(false); this.toast('План обновлён', name); this.showEditDialog.set(false); },
-      message => { this.editPending.set(false); this.editError.set(message); });
+      message => { this.editPending.set(false); this.notifications.showError('План не сохранён', message); });
   }
 
   // ─── Delete list dialog ───

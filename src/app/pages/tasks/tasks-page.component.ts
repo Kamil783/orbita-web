@@ -289,7 +289,7 @@ export class TasksPageComponent implements OnInit {
       },
       error: (error: unknown) => {
         pending?.set(false);
-        this.toast('Не получилось', describeHttpError(error, conflict));
+        this.notifications.showError('Не получилось', describeHttpError(error, conflict));
       },
     });
   }

@@ -29,6 +29,7 @@ export class TransactionDialogComponent {
   readonly presetAccountId = input<string | null>(null);
   readonly closed = output<void>();
   readonly pending = signal(false);
+  /** Проверка формы — показывается в самом диалоге, рядом с полями. */
   readonly error = signal('');
   title = '';
   amount = '';
@@ -92,7 +93,13 @@ export class TransactionDialogComponent {
     }
     this.pending.set(true);
     this.error.set('');
-    const onError = (message: string) => { this.pending.set(false); this.error.set(message); };
+    // Отказ сервера — обычное уведомление приложения: его текст объясняет не
+    // форму, а права и состояние данных, и внутри диалога читался плохо.
+    const failed = this.transaction() ? 'Операция не сохранена' : 'Операция не добавлена';
+    const onError = (message: string) => {
+      this.pending.set(false);
+      this.notifications.showError(failed, message);
+    };
     const onSuccess = () => {
       this.pending.set(false);
       this.notifications.showToast({ type: 'finance', title: this.transaction() ? 'Операция обновлена' : 'Операция добавлена', message: this.title.trim() });

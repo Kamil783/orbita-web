@@ -344,7 +344,7 @@
 
 <!-- ═══ Dialog: Удалить операцию ═══ -->
 @if (showDeleteDialog()) {
-  <app-modal-overlay (close)="showDeleteDialog.set(false)">
+  <app-modal-overlay (close)="closeDelete()">
     <div class="dialog__icon-circle dialog__icon-circle--red">
       <span class="material-symbols-outlined">delete</span>
     </div>
@@ -352,11 +352,21 @@
     <p class="dialog__desc">Вы уверены, что хотите удалить операцию «{{ deleteTitle }}»?</p>
 
     <div class="dialog__actions">
-      <button class="dialog__btn dialog__btn--secondary" type="button" (click)="showDeleteDialog.set(false)">
+      <button
+        class="dialog__btn dialog__btn--secondary"
+        type="button"
+        [disabled]="deletePending()"
+        (click)="closeDelete()"
+      >
         Отмена
       </button>
-      <button class="dialog__btn dialog__btn--danger" type="button" (click)="confirmDelete()">
-        Удалить
+      <button
+        class="dialog__btn dialog__btn--danger"
+        type="button"
+        [disabled]="deletePending()"
+        (click)="confirmDelete()"
+      >
+        {{ deletePending() ? 'Удаляем…' : 'Удалить' }}
       </button>
     </div>
   </app-modal-overlay>

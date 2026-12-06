@@ -169,9 +169,6 @@
     </div>
     <h3 class="dialog__title">Закрыть цель</h3>
     <p class="dialog__desc">Закрыть цель «{{ deleteName }}» вместе с её счётом? Сначала снимите все накопления. История операций сохранится в архиве.</p>
-    @if (deleteError()) {
-      <p class="dialog__desc" role="alert">{{ deleteError() }}</p>
-    }
 
     <div class="dialog__actions">
       <button class="dialog__btn dialog__btn--secondary" type="button" [disabled]="deletePending()" (click)="showDeleteDialog.set(false)">

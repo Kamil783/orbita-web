@@ -254,7 +254,7 @@ export class TransactionsListComponent {
       },
       message => {
         this.editPending.set(false);
-        this.editError.set(message);
+        this.notifications.showError('Операция не сохранена', message);
       },
     );
   }
@@ -262,26 +262,41 @@ export class TransactionsListComponent {
   // ─── Delete dialog ───
 
   readonly showDeleteDialog = signal(false);
+  /** The confirm dialog stays up until the server answers, so a refusal lands on it. */
+  readonly deletePending = signal(false);
   private deleteRow: LedgerRow | null = null;
   deleteTitle = '';
 
   openDelete(tx: LedgerRow): void {
     this.deleteRow = tx;
     this.deleteTitle = tx.title;
+    this.deletePending.set(false);
     this.showDeleteDialog.set(true);
+  }
+
+  closeDelete(): void {
+    if (this.deletePending()) return;
+    this.showDeleteDialog.set(false);
   }
 
   confirmDelete(): void {
     const row = this.deleteRow;
-    if (!row) return;
+    if (!row || this.deletePending()) return;
     const title = row.title;
+    this.deletePending.set(true);
     this.accounts.deleteTransaction(
       row.id,
       row.version,
-      () => this.toast('Операция удалена', title),
-      message => this.toast('Операция не удалена', message),
+      () => {
+        this.deletePending.set(false);
+        this.showDeleteDialog.set(false);
+        this.toast('Операция удалена', title);
+      },
+      message => {
+        this.deletePending.set(false);
+        this.notifications.showError('Операция не удалена', message);
+      },
     );
-    this.showDeleteDialog.set(false);
   }
 
   private toast(title: string, message = ''): void {

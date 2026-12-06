@@ -214,11 +214,7 @@ export class TaskDetailDialogComponent {
       },
       error: (error: unknown) => {
         pending.set(false);
-        this.notifications.showToast({
-          type: 'task',
-          title: 'Не получилось',
-          message: describeHttpError(error, 'Задача изменилась или уже в архиве'),
-        });
+        this.notifications.showError('Не получилось', describeHttpError(error, 'Задача изменилась или уже в архиве'));
       },
     });
   }

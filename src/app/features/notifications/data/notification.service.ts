@@ -218,6 +218,15 @@ export class NotificationService implements OnDestroy {
     return this.notify({ ...input, dropdown: false });
   }
 
+  /**
+   * Сообщить о неудаче. Всегда тип `alert`, из какого бы раздела ни пришёл
+   * отказ: ошибка выглядит одинаково и не маскируется под обычное событие
+   * финансов или задач.
+   */
+  showError(title: string, message = ''): AppNotification {
+    return this.showToast({ type: 'alert', title, message });
+  }
+
   private generateId(): string {
     if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
       return crypto.randomUUID();

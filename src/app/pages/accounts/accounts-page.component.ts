@@ -193,7 +193,7 @@ export class AccountsPageComponent implements OnInit {
     this.accountsService.updateAccount(
       row.id,
       { includeInTotal: !row.includeInTotal },
-      message => this.toast('Не удалось изменить счёт', message),
+      message => this.error('Не удалось изменить счёт', message),
     );
   }
 
@@ -204,7 +204,7 @@ export class AccountsPageComponent implements OnInit {
   makeDefault(row: AccountRow): void {
     this.accountsService.setDefaultAccount(
       row.id,
-      message => this.toast('Не удалось сделать основным', message),
+      message => this.error('Не удалось сделать основным', message),
     );
   }
 
@@ -283,7 +283,7 @@ export class AccountsPageComponent implements OnInit {
       this.accountsService.updateAccount(
         editingId,
         { name },
-        message => this.toast('Не удалось обновить счёт', message),
+        message => this.error('Не удалось обновить счёт', message),
         updated => this.toast('Счёт обновлён', updated.name),
       );
     } else {
@@ -295,6 +295,7 @@ export class AccountsPageComponent implements OnInit {
           scope: this.isSolo() ? 'personal' : this.formScope,
         },
         created => this.toast('Счёт создан', `${created.name} · ${created.currencyCode}`),
+        message => this.error('Счёт не создан', message),
       );
     }
     this.closeFormDialog();
@@ -304,53 +305,83 @@ export class AccountsPageComponent implements OnInit {
 
   readonly showDeleteDialog = signal(false);
   readonly deleteTarget = signal<AccountRow | null>(null);
+  /** The confirm dialog stays up until the server answers, so a refusal lands on it. */
+  readonly deletePending = signal(false);
 
   openDelete(row: AccountRow): void {
     this.deleteTarget.set(row);
+    this.deletePending.set(false);
     this.showDeleteDialog.set(true);
   }
 
   cancelDelete(): void {
+    if (this.deletePending()) return;
     this.showDeleteDialog.set(false);
     this.deleteTarget.set(null);
   }
 
   confirmDelete(): void {
     const row = this.deleteTarget();
-    if (!row) return;
-    this.accountsService.deleteAccount(row.id, message =>
-      this.toast('Счёт не удалён', message));
-    this.cancelDelete();
+    if (!row || this.deletePending()) return;
+    this.deletePending.set(true);
+    this.accountsService.deleteAccount(
+      row.id,
+      message => {
+        this.deletePending.set(false);
+        this.error('Счёт не удалён', message);
+      },
+      () => {
+        this.deletePending.set(false);
+        this.showDeleteDialog.set(false);
+        this.deleteTarget.set(null);
+        this.toast('Счёт удалён', row.name);
+      },
+    );
   }
 
   readonly showArchiveDialog = signal(false);
   readonly archiveTarget = signal<AccountRow | null>(null);
+  readonly archivePending = signal(false);
 
   openArchive(row: AccountRow): void {
     this.archiveTarget.set(row);
+    this.archivePending.set(false);
     this.showArchiveDialog.set(true);
   }
 
   cancelArchive(): void {
+    if (this.archivePending()) return;
     this.showArchiveDialog.set(false);
     this.archiveTarget.set(null);
   }
 
   confirmArchive(): void {
     const row = this.archiveTarget();
-    if (!row) return;
+    if (!row || this.archivePending()) return;
+    this.archivePending.set(true);
     this.accountsService.updateAccount(
       row.id,
       { isArchived: true },
-      message => this.toast('Счёт не заархивирован', message),
-      () => this.toast('Счёт в архиве', row.name),
+      message => {
+        this.archivePending.set(false);
+        this.error('Счёт не заархивирован', message);
+      },
+      () => {
+        this.archivePending.set(false);
+        this.showArchiveDialog.set(false);
+        this.archiveTarget.set(null);
+        this.toast('Счёт в архиве', row.name);
+      },
     );
-    this.cancelArchive();
   }
 
   restore(row: AccountRow): void {
-    this.accountsService.updateAccount(row.id, { isArchived: false }, message =>
-      this.toast('Не удалось вернуть счёт', message));
+    this.accountsService.updateAccount(
+      row.id,
+      { isArchived: false },
+      message => this.error('Не удалось вернуть счёт', message),
+      () => this.toast('Счёт возвращён из архива', row.name),
+    );
   }
 
   // ─── Operation dialog ───
@@ -420,7 +451,7 @@ export class AccountsPageComponent implements OnInit {
         'Остаток поправлен',
         `${row.name} · ${this.formatMoney(amount, row.currencyCode, 'always')}`,
       ),
-      message => this.toast('Поправка не применена', message),
+      message => this.error('Поправка не применена', message),
     );
     this.closeAdjustDialog();
   }
@@ -517,7 +548,7 @@ export class AccountsPageComponent implements OnInit {
         'Перевод выполнен',
         `${from?.name ?? ''} → ${to?.name ?? ''} · ${this.formatMoney(fromAmount, from?.currencyCode ?? RUB)}`,
       ),
-      message => this.toast('Перевод не выполнен', message),
+      message => this.error('Перевод не выполнен', message),
     );
     this.closeTransferDialog();
   }
@@ -550,5 +581,10 @@ export class AccountsPageComponent implements OnInit {
 
   private toast(title: string, message = ''): void {
     this.notifications.showToast({ type: 'finance', title, message });
+  }
+
+  /** Отказ сервера: отдельный тип уведомления, чтобы ошибка не читалась как событие финансов. */
+  private error(title: string, message = ''): void {
+    this.notifications.showError(title, message);
   }
 }
