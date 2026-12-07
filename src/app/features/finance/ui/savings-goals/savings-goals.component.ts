@@ -118,12 +118,10 @@ export class SavingsGoalsComponent {
   deleteId = '';
   deleteName = '';
   readonly deletePending = signal(false);
-  readonly deleteError = signal('');
 
   openDelete(goal: SavingsGoal): void {
     this.deleteId = goal.id;
     this.deleteName = goal.name;
-    this.deleteError.set('');
     this.showDeleteDialog.set(true);
   }
 
@@ -131,14 +129,13 @@ export class SavingsGoalsComponent {
     if (this.deletePending()) return;
     const name = this.deleteName;
     this.deletePending.set(true);
-    this.deleteError.set('');
     this.financeService.deleteSavingsGoal(this.deleteId, () => {
       this.deletePending.set(false);
       this.toast('Цель закрыта', name);
       this.showDeleteDialog.set(false);
     }, message => {
       this.deletePending.set(false);
-      this.deleteError.set(message);
+      this.notifications.showError('Цель не закрыта', message);
     });
   }
 

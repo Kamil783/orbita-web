@@ -269,6 +269,11 @@ export class FinancePageComponent implements OnInit {
     this.notifications.showToast({ type: 'finance', title, message });
   }
 
+  /** Отказ сервера: отдельный тип уведомления, чтобы ошибка не читалась как событие финансов. */
+  private error(title: string, message = ''): void {
+    this.notifications.showError(title, message);
+  }
+
   // ─── Lifecycle ───
 
   ngOnInit(): void {
@@ -306,7 +311,7 @@ export class FinancePageComponent implements OnInit {
       this.balancePending = false;
       this.showBalanceDialog.set(false);
       this.toast('Корректировка сохранена');
-    }, message => { this.balancePending = false; this.toast('Корректировка не сохранена', message); });
+    }, message => { this.balancePending = false; this.error('Корректировка не сохранена', message); });
   }
 
   // ─── Category dialog ───
@@ -377,7 +382,7 @@ export class FinancePageComponent implements OnInit {
       this.goalPending = true; this.goalError = '';
       this.financeService.createShoppingList(name, this.goalAccountId === 'none' ? null : this.goalAccountId,
         () => { this.goalPending = false; this.toast('Список покупок создан', name); this.showGoalDialog.set(false); },
-        message => { this.goalPending = false; this.goalError = message; });
+        message => { this.goalPending = false; this.error('Список покупок не создан', message); });
       return;
     }
 
@@ -514,7 +519,7 @@ export class FinancePageComponent implements OnInit {
       },
       message => {
         this.txPending = false;
-        this.txError = message;
+        this.error('Операция не добавлена', message);
       },
     );
   }

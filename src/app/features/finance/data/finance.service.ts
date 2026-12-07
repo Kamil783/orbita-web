@@ -2,6 +2,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { AccountsService } from '../../accounts/data/accounts.service';
 import { environment } from '../../../../environments/environment';
+import { describeHttpError } from '../../../shared/data/http-error.util';
 import {
   CreateSavingsGoalDto,
   UpdateSavingsGoalDto,
@@ -158,7 +159,7 @@ export class FinanceService {
           this.refreshLedger();
           onSuccess();
         },
-        error: err => onError(err.error?.detail ?? err.error?.message ?? 'Не удалось закрыть цель. Попробуйте ещё раз.'),
+        error: err => onError(describeHttpError(err, 'Цель успели изменить — обновите страницу')),
       });
   }
 
@@ -178,7 +179,7 @@ export class FinanceService {
     this.http.post<ShoppingList>(`${this.apiUrl}/api/Finance/shopping-lists`, { name, accountId } as CreateShoppingListDto)
       .subscribe({
         next: created => { this.shoppingLists.update(lists => [...lists, created]); onSuccess?.(created); },
-        error: err => onError?.(err.error?.detail ?? 'Не удалось создать список покупок.'),
+        error: err => onError?.(describeHttpError(err, 'Список покупок успели изменить — обновите страницу')),
       });
   }
 
@@ -190,7 +191,7 @@ export class FinanceService {
           this.shoppingLists.update(lists => lists.map(l => l.id === id ? updated : l));
           onSuccess?.(updated);
         },
-        error: err => onError?.(err.error?.detail ?? 'Не удалось изменить список покупок.'),
+        error: err => onError?.(describeHttpError(err, 'Список покупок успели изменить — обновите страницу')),
       });
   }
 
@@ -315,7 +316,7 @@ export class FinanceService {
         this.refreshLedger();
       },
       error: err => {
-        onError?.(err.error?.detail ?? 'Не удалось изменить оплату покупки.');
+        onError?.(describeHttpError(err, 'Список покупок успели изменить — обновите страницу'));
         // Rollback
         this.shoppingLists.update(lists =>
           lists.map(l => l.id === listId

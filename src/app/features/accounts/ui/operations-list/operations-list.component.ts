@@ -250,6 +250,8 @@ export class OperationsListComponent {
 
   readonly showDeleteDialog = signal(false);
   readonly deleteTarget = signal<OperationRow | null>(null);
+  /** The confirm dialog stays up until the server answers, so a refusal lands on it. */
+  readonly deletePending = signal(false);
 
   openDelete(row: OperationRow): void {
     this.deleteTarget.set(row);
@@ -257,20 +259,29 @@ export class OperationsListComponent {
   }
 
   cancelDelete(): void {
+    if (this.deletePending()) return;
     this.showDeleteDialog.set(false);
     this.deleteTarget.set(null);
   }
 
   confirmDelete(): void {
     const row = this.deleteTarget();
-    if (!row) return;
+    if (!row || this.deletePending()) return;
+    this.deletePending.set(true);
     this.accountsService.deleteTransaction(
       row.id,
       row.version,
-      () => this.notifications.showToast({ type: 'finance', title: 'Операция удалена', message: row.title }),
-      message => this.notifications.showToast({ type: 'finance', title: 'Операция не удалена', message }),
+      () => {
+        this.deletePending.set(false);
+        this.showDeleteDialog.set(false);
+        this.deleteTarget.set(null);
+        this.notifications.showToast({ type: 'finance', title: 'Операция удалена', message: row.title });
+      },
+      message => {
+        this.deletePending.set(false);
+        this.notifications.showError('Операция не удалена', message);
+      },
     );
-    this.cancelDelete();
   }
 }
 

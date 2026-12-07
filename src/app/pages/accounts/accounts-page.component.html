@@ -302,6 +302,7 @@
     title="Удалить счёт?"
     [message]="'Счёт «' + (deleteTarget()?.name ?? '') + '» будет удалён. Если по нему есть операции, сервер предложит архив вместо удаления.'"
     confirmText="Удалить"
+    [pending]="deletePending()"
     (cancel)="cancelDelete()"
     (confirm)="confirmDelete()"
   ></app-confirm-dialog>
@@ -315,6 +316,7 @@
     [message]="'«' + (archiveTarget()?.name ?? '') + '» скроется из списка и перестанет попадать в общий баланс. История операций сохранится. Архивировать можно только счёт с нулевым остатком.'"
     confirmText="В архив"
     [danger]="false"
+    [pending]="archivePending()"
     (cancel)="cancelArchive()"
     (confirm)="confirmArchive()"
   ></app-confirm-dialog>

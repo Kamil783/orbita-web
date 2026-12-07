@@ -110,11 +110,7 @@ export class BacklogViewComponent {
       },
       error: (error: unknown) => {
         pending.set(false);
-        this.notifications.showToast({
-          type: 'task',
-          title: 'Не получилось',
-          message: describeHttpError(error),
-        });
+        this.notifications.showError('Не получилось', describeHttpError(error));
       },
     });
   }
@@ -330,11 +326,10 @@ export class BacklogViewComponent {
       next: () => this.setTogglingWeek(task.id, false),
       error: (error: unknown) => {
         this.setTogglingWeek(task.id, false);
-        this.notifications.showToast({
-          type: 'task',
-          title: 'Не получилось',
-          message: describeHttpError(error, task.inWeek ? 'Задачи уже нет на неделе' : 'Задача уже на доске'),
-        });
+        this.notifications.showError(
+          'Не получилось',
+          describeHttpError(error, task.inWeek ? 'Задачи уже нет на неделе' : 'Задача уже на доске'),
+        );
       },
     });
   }

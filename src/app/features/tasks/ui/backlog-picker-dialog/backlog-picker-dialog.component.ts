@@ -55,11 +55,7 @@ export class BacklogPickerDialogComponent {
         next: () => this.setAdding(task.id, false),
         error: (error: unknown) => {
           this.setAdding(task.id, false);
-          this.notifications.showToast({
-            type: 'task',
-            title: 'Не получилось',
-            message: describeHttpError(error, 'Задача уже на доске'),
-          });
+          this.notifications.showError('Не получилось', describeHttpError(error, 'Задача уже на доске'));
         },
       });
   }

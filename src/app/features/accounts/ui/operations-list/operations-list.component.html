@@ -160,6 +160,7 @@
     icon="delete"
     title="Удалить операцию?"
     [message]="'Операция «' + (deleteTarget()?.title ?? '') + '» будет удалена, баланс счёта пересчитается.'"
+    [pending]="deletePending()"
     confirmText="Удалить"
     (cancel)="cancelDelete()"
     (confirm)="confirmDelete()"
