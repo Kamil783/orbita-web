@@ -67,7 +67,10 @@ $finance-accent-border: finance.$accent-border;
 // ═══════════════════════════════════════
 
 
+// `.tab-toggle` is `display: flex`, so it fills the dialog and `margin: auto`
+// has nothing to centre. Shrinking it to its buttons first is what moves it.
 .tab-toggle--centered {
+  width: fit-content;
   margin: 0 auto 20px;
 }
 
